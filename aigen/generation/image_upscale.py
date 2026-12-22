@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image
 
 from aigen.image_assets import image_asset_json
+from aigen.image_dimensions import size_within_bounds
 from aigen.image_io import image_alpha, open_image, oriented_image_size
 from aigen.progress import StatusReporter
 from aigen.runtime_profiles import MODELS_ROOT
@@ -53,9 +54,7 @@ def size_for_long_side(
     long_side: int,
     align_to_multiple: int | None = None,
 ) -> tuple[int, int]:
-    scale = long_side / max(width, height)
-    target_width = round(width * scale)
-    target_height = round(height * scale)
+    target_width, target_height = size_within_bounds(width, height, long_side, long_side)
     if align_to_multiple is not None:
         target_width = max(align_to_multiple, target_width // align_to_multiple * align_to_multiple)
         target_height = max(align_to_multiple, target_height // align_to_multiple * align_to_multiple)

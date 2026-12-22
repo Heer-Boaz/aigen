@@ -1,14 +1,7 @@
 import numpy as np
 from PIL import Image
 
-from aigen.image_io import image_alpha
-
-
-def resize_image(image: Image.Image, size: tuple[int, int]) -> Image.Image:
-    # Normalize indexed and keyed transparency before Lanczos resampling.
-    if image.mode not in ("RGB", "RGBA") or "transparency" in image.info:
-        image = image.convert("RGBA" if "A" in image.getbands() or "transparency" in image.info else "RGB")
-    return image if image.size == size else image.resize(size, Image.Resampling.LANCZOS)
+from aigen.image_io import fit_image_canvas, image_alpha
 
 
 def color_transfer(source: Image.Image, target: Image.Image, *, sigma: float, strength: float) -> Image.Image:
@@ -16,7 +9,7 @@ def color_transfer(source: Image.Image, target: Image.Image, *, sigma: float, st
 
     if strength == 0:
         return target
-    reference = resize_image(source, target.size)
+    reference = fit_image_canvas(source, target.size, "stretch", stretch_resample=Image.Resampling.LANCZOS)
     alpha = image_alpha(target)
     weights = image_alpha(reference)
     if weights is None:

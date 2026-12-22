@@ -1161,8 +1161,8 @@ def _run_generated_node(
     inputs = pending.inputs
     with _node_progress((node.id,), node_progress_sink, staging.parent) as node_progress:
         if isinstance(node, (ResizeNode, ColorTransferNode, PaletteReductionNode)):
-            from aigen.generation.image_transforms import color_transfer, reduce_palette, resize_image
-            from aigen.image_io import open_image
+            from aigen.generation.image_transforms import color_transfer, reduce_palette
+            from aigen.image_io import fit_image_canvas, open_image
 
             output = staging / "image.png"
             if isinstance(node, ColorTransferNode):
@@ -1174,7 +1174,10 @@ def _run_generated_node(
                 image = one_artifact(inputs, "image", ImageArtifact)
                 with open_image(Path(image.path)) as pixels:
                     if isinstance(node, ResizeNode):
-                        result = resize_image(pixels, (node.config.width, node.config.height))
+                        result = fit_image_canvas(
+                            pixels, (node.config.width, node.config.height), node.config.mode,
+                            pad_color=None, stretch_resample=Image.Resampling.LANCZOS,
+                        )
                     else:
                         result = reduce_palette(pixels, node.config.colors)
                     result.save(output)

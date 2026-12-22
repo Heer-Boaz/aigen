@@ -70,8 +70,15 @@ class NodeLayout(WorkflowModel):
 
 
 class ResizeConfig(WorkflowModel):
-    width: int = Field(default=1024, gt=0)
-    height: int = Field(default=1024, gt=0)
+    mode: Literal["fit", "pad", "crop", "stretch"] = "fit"
+    width: int = Field(default=1024, ge=0)
+    height: int = Field(default=1024, ge=0)
+
+    @model_validator(mode="after")
+    def validate_size(self) -> ResizeConfig:
+        if not self.width and not self.height:
+            raise ValueError("Resize needs a positive width or height")
+        return self
 
 
 class ColorTransferConfig(WorkflowModel):

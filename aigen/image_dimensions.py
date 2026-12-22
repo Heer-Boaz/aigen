@@ -4,6 +4,13 @@ from math import gcd, log, sqrt
 from typing import Sequence
 
 
+def size_within_bounds(width: int, height: int, max_width: int, max_height: int) -> tuple[int, int]:
+    """Scale proportionally to the limiting dimension. Zero leaves one axis free."""
+    if not max_height or (max_width and max_width * height <= max_height * width):
+        return max_width, max(1, round(height * (max_width / width)))
+    return max(1, round(width * (max_height / height))), max_height
+
+
 def parse_aspect_ratio(value: str) -> tuple[int, int]:
     width_text, separator, height_text = value.partition(":")
     if not separator:

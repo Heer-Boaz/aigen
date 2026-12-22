@@ -6,7 +6,8 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image
 
-from aigen.generation.image_transforms import color_transfer, reduce_palette, resize_image
+from aigen.generation.image_transforms import color_transfer, reduce_palette
+from aigen.image_io import fit_image_canvas
 from aigen.progress import SILENT_STATUS
 from aigen.workflow_batch import bind_directories
 from aigen.workflow_compilation import compile_workflow_run
@@ -19,6 +20,29 @@ from aigen.workflow_templates import create_workflow_node
 
 
 class WorkflowImageTransformTests(unittest.TestCase):
+    def test_resize_modes_and_one_axis_sizing(self):
+        image = Image.new("RGB", (4, 8), "blue")
+        image.paste("red", (0, 0, 4, 2))
+        default = ResizeConfig(width=4, height=4)
+        self.assertEqual(fit_image_canvas(image, (4, 4), default.mode).size, (2, 4))
+        padded = fit_image_canvas(image, (4, 4), "pad", pad_color=None)
+        self.assertEqual(padded.size, (4, 4))
+        self.assertEqual(padded.getpixel((0, 2)), (0, 0, 0, 0))
+        self.assertEqual(padded.getpixel((1, 2))[3], 255)
+        cropped = fit_image_canvas(image, (4, 4), "crop")
+        self.assertEqual(cropped.size, (4, 4))
+        self.assertEqual(cropped.getpixel((1, 0)), (0, 0, 255))
+        self.assertEqual(fit_image_canvas(image, (0, 6), "fit").size, (3, 6))
+        self.assertEqual(fit_image_canvas(image, (3, 0), "pad").size, (3, 6))
+        with self.assertRaisesRegex(ValueError, "positive width or height"):
+            ResizeConfig(width=0, height=0)
+
+    def test_very_narrow_images_keep_one_pixel_and_preserve_alpha(self):
+        image = Image.new("RGBA", (2, 100), (10, 20, 30, 125))
+        self.assertEqual(fit_image_canvas(image, (2, 2), "fit").size, (1, 2))
+        padded = fit_image_canvas(image, (3, 2), "pad", pad_color=None)
+        self.assertEqual(list(padded.getchannel("A").tobytes()), [0, 125, 0] * 2)
+
     def test_removes_signed_cast_without_losing_native_detail(self):
         source = Image.new("RGB", (128, 128), (100, 120, 140))
         native = np.empty((32, 32, 3), dtype=np.uint8)
@@ -58,7 +82,7 @@ class WorkflowImageTransformTests(unittest.TestCase):
             ("palette", NodeKind.PALETTE_REDUCTION),
         )]
         nodes[0] = nodes[0].model_copy(update={"config": nodes[0].config.model_copy(update={"path": str(reference)})})
-        nodes[2] = nodes[2].model_copy(update={"config": ResizeConfig(width=8, height=6)})
+        nodes[2] = nodes[2].model_copy(update={"config": ResizeConfig(width=8, height=6, mode="stretch")})
         nodes[3] = nodes[3].model_copy(update={"config": ColorTransferConfig(strength=0.5)})
         wires = tuple(WorkflowConnection(
             id=f"w{i}", source=NodePortRef(node_id=start, port="image"),
@@ -86,7 +110,7 @@ class WorkflowImageTransformTests(unittest.TestCase):
         image.putpalette([255, 0, 0, 0, 0, 255])
         image.info["transparency"] = 0
         image.putpixel((1, 0), 1)
-        resized = resize_image(image, (8, 4))
+        resized = fit_image_canvas(image, (8, 4), "fit")
         reduced = reduce_palette(resized, 2)
         assert reduced.getchannel("A").tobytes() == resized.getchannel("A").tobytes()
         assert reduced.getpixel((0, 0))[3] == 0
@@ -103,7 +127,7 @@ class WorkflowImageTransformTests(unittest.TestCase):
             ResizeNode(id="scale", title="Resize", config=ResizeConfig(width=3, height=3)),
         ), connections=(WorkflowConnection(id="w", source=NodePortRef(node_id="source", port="image"),
                                            target=NodePortRef(node_id="scale", port="image")),))
-        with patch("aigen.generation.image_transforms.resize_image", wraps=resize_image) as resize:
+        with patch("aigen.image_io.fit_image_canvas", wraps=fit_image_canvas) as resize:
             for index in range(2):
                 if index:
                     Image.new("RGB", (4, 4), "blue").save(inputs / "copy.png")

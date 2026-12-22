@@ -7,6 +7,8 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
+from aigen.image_dimensions import size_within_bounds
+
 
 IMAGE_EXTENSIONS = frozenset({".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"})
 
@@ -50,14 +52,27 @@ def load_thumbnail(path: Path, size: tuple[int, int], *, expected_sha256: str | 
             return source.convert("RGB")
 
 
-def fit_image_canvas(image: Image.Image, size: tuple[int, int], mode: str) -> Image.Image:
-    """Fit visual conditioning on a resolved canvas; pad uses a white background."""
+def fit_image_canvas(
+    image: Image.Image, size: tuple[int, int], mode: str, *,
+    pad_color: str | None = "white", stretch_resample: Image.Resampling | None = None,
+) -> Image.Image:
+    """Fit an image to pixel bounds. A missing axis (0) always preserves aspect."""
+    # Indexed pixels would force nearest-neighbor and lose color-key transparency.
+    if image.mode not in ("RGB", "RGBA") or "transparency" in image.info:
+        image = image.convert("RGBA" if "A" in image.getbands() or "transparency" in image.info else "RGB")
     if image.size == size:
         return image
+    if mode in ("fit", "pad") or 0 in size:
+        fitted = size_within_bounds(*image.size, *size)
+        if fitted != image.size:
+            image = image.resize(fitted, Image.Resampling.LANCZOS)
+        if mode != "pad" or fitted == size or 0 in size:
+            return image
+        canvas = Image.new("RGBA", size, 0) if pad_color is None else Image.new(image.mode, size, pad_color)
+        canvas.paste(image, (round((size[0] - fitted[0]) / 2), round((size[1] - fitted[1]) / 2)))
+        return canvas
     if mode == "crop":
         return ImageOps.fit(image, size, method=Image.Resampling.LANCZOS)
-    if mode == "pad":
-        return ImageOps.pad(image, size, method=Image.Resampling.LANCZOS, color="white")
     if mode == "stretch":
-        return image.resize(size)
+        return image.resize(size, stretch_resample)
     raise ValueError(f"unknown image canvas fit: {mode}")

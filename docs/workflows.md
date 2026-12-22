@@ -314,9 +314,11 @@ Use **+ Node** to insert any of these operations. Each produces an `image` outpu
 
 | Node | Inputs | Controls |
 | --- | --- | --- |
-| Resize (`resize`) | `image` | `width` and `height` in pixels. Lanczos stretches to the exact dimensions. |
+| Resize (`resize`) | `image` | `width` and `height` in pixels. Set one to 0 to calculate it from the other. With two dimensions, `fit` (default) keeps the entire image within the bounds, `pad` centers it on a transparent canvas, `crop` fills the canvas and trims the edges, and `stretch` forces the requested dimensions. |
 | Color Transfer (`color-transfer`) | `source` supplies colors, `target` supplies detail, dimensions and alpha | `sigma` is the Gaussian blur radius parameter in target pixels (default 5, positive). `strength` scales the correction from 0 to 1 (default 1). |
 | Palette Reduction (`palette-reduction`) | `image` | `colors` limits visible RGB colors per image (2–256, default 32). Alpha stays independent. |
+
+Resize nodes saved without a mode now use `fit`. Select `stretch` for the previous behavior.
 
 Color Transfer aligns Source to Target and blurs their signed RGB difference.
 Larger sigma values transfer broader color shifts. Transparent areas contribute

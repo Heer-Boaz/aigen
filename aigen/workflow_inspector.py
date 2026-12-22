@@ -388,7 +388,7 @@ def _node_description(node: WorkflowNode) -> str:
     if isinstance(node, ColorTransferNode):
         return "Source supplies colors. Target sets detail, dimensions and alpha. Sigma is in target pixels. Strength ranges from 0 to 1."
     if isinstance(node, ResizeNode):
-        return "Stretch to the exact width and height in pixels using Lanczos resampling."
+        return "Fit keeps proportions within the bounds. Pad adds transparent margins. Crop fills the canvas and trims the edges. Stretch forces the exact size. Set one dimension to 0 for automatic sizing."
     if isinstance(node, PaletteReductionNode):
         return "Limit visible RGB colors to 2–256 per image. Keep the original alpha channel."
     paragraphs: list[str] = []
