@@ -605,7 +605,6 @@ def _document_with_property_edit(
 ) -> WorkflowGraph:
     if edit.node_id is None:
         return WorkflowGraph(
-            version=document.version,
             workflow_id=document.workflow_id,
             name=cast(str, edit.raw_value),
             nodes=document.nodes,
@@ -674,7 +673,6 @@ def _rebuild_graph(
     connections: list[WorkflowConnection] | None = None,
 ) -> WorkflowGraph:
     return WorkflowGraph(
-        version=document.version,
         workflow_id=document.workflow_id,
         name=document.name,
         nodes=document.nodes if nodes is None else nodes,

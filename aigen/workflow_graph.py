@@ -11,7 +11,6 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
-WORKFLOW_DOCUMENT_VERSION = 4
 _STABLE_ID_PATTERN = r"^[A-Za-z][A-Za-z0-9_-]*$"
 StableId: TypeAlias = Annotated[
     str,
@@ -717,7 +716,6 @@ def node_definition(kind: NodeKind) -> NodeDefinition:
 
 
 class WorkflowGraph(WorkflowModel):
-    version: Literal[WORKFLOW_DOCUMENT_VERSION] = WORKFLOW_DOCUMENT_VERSION
     workflow_id: StableId = Field(default_factory=lambda: f"workflow-{uuid4().hex}")
     name: str = Field(min_length=1, max_length=160)
     nodes: tuple[WorkflowNode, ...] = ()

@@ -13,6 +13,7 @@ from aigen.generation.image_edit import (
     IMAGE_EDIT_BACKENDS,
 )
 from aigen.lora_weights import inspect_lora_weights
+from aigen.manifest_io import atomic_write_json
 from aigen.runtime_profiles import (
     PROJECT_ROOT,
     resolve_project_path,
@@ -254,50 +255,6 @@ class ImageEditForm:
 
     def load(self, path: Path) -> None:
         payload = json.loads(path.read_text(encoding="utf-8"))
-        if payload["version"] not in (1, 2, 3, 4):
-            raise ValueError(f"Unsupported image TUI configuration version in {path}.")
-        records = list(payload["fields"])
-        if payload["version"] < 3:
-            model_index = next(
-                index for index, record in enumerate(records) if record["name"] == "model"
-            )
-            model = records[model_index]["value"]
-            if model not in IMAGE_EDIT_BACKEND_SETTINGS:
-                raise ValueError(f"Saved TUI model is unknown in {path}: {model}")
-            if payload["version"] == 1:
-                records.insert(
-                    model_index + 1,
-                    {
-                        "name": "sampler",
-                        "value": IMAGE_EDIT_BACKEND_SETTINGS[model].sampler,
-                    },
-                )
-            records.insert(
-                model_index + 2,
-                {
-                    "name": "scheduler",
-                    "value": IMAGE_EDIT_BACKEND_SETTINGS[model].scheduler,
-                },
-            )
-        if payload["version"] < 4:
-            guidance_index = next(
-                index
-                for index, record in enumerate(records)
-                if record["name"] == "guidance"
-            )
-            model = next(
-                record["value"] for record in records if record["name"] == "model"
-            )
-            defaults = IMAGE_EDIT_BACKEND_SETTINGS[model]
-            records.insert(
-                guidance_index + 1,
-                {
-                    "name": "strength",
-                    "value": (
-                        "" if defaults.strength is None else str(defaults.strength)
-                    ),
-                },
-            )
         fixed_labels = {
             field.name: field.label for field in self.fields if field.slot_kind is None
         }
@@ -309,12 +266,12 @@ class ImageEditForm:
                 record.get("slot_kind"),
                 record.get("slot_id"),
             )
-            for record in records
+            for record in payload["fields"]
         ]
         expected_fixed = [field.name for field in self.fields if field.slot_kind is None]
         loaded_fixed = [field.name for field in fields if field.slot_kind is None]
         if loaded_fixed != expected_fixed:
-            raise ValueError(f"Saved TUI fields do not match this version in {path}.")
+            raise ValueError(f"Unexpected image form fields in {path}.")
         loaded_model = next(field.value for field in fields if field.name == "model")
         if loaded_model not in IMAGE_EDIT_BACKEND_SETTINGS:
             raise ValueError(f"Saved TUI model is unknown in {path}: {loaded_model}")
@@ -340,13 +297,7 @@ class ImageEditForm:
                 record["slot_kind"] = field.slot_kind
                 record["slot_id"] = field.slot_id
             records.append(record)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary_path = path.with_name(f".{path.name}.tmp")
-        temporary_path.write_text(
-            json.dumps({"version": 4, "fields": records}, indent=2) + "\n",
-            encoding="utf-8",
-        )
-        temporary_path.replace(path)
+        atomic_write_json(path, {"fields": records}, sort_keys=False)
 
     def generation_command(self) -> tuple[list[str], str]:
         prompt = self.field("prompt").value

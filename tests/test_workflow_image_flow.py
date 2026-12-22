@@ -167,14 +167,23 @@ class ImageFlowTests(unittest.TestCase):
         self.assertEqual(resolved.identity, candidate.image.identity)
         self.assertIsNotNone(resolved.content_sha256)
 
-    def test_legacy_identity_roundtrip_undo_and_rename(self):
-        path = self.root / "legacy.json"
-        legacy = self.buffer.document.model_dump(mode="json")
-        legacy["version"] = 2
-        del legacy["workflow_id"]
-        path.write_text(json.dumps(legacy))
+    def test_workflow_document_requires_identity_and_rejects_extra_fields(self):
+        path = self.root / "workflow.json"
+        payload = self.buffer.document.model_dump(mode="json")
+        path.write_text(json.dumps({**payload, "version": 4}))
+        with self.assertRaisesRegex(ValueError, "version"):
+            load_workflow_document(path)
+        del payload["workflow_id"]
+        path.write_text(json.dumps(payload))
+        with self.assertRaisesRegex(ValueError, "workflow_id"):
+            load_workflow_document(path)
+
+    def test_identity_roundtrip_undo_and_rename(self):
+        path = self.root / "workflow.json"
+        save_workflow_document(self.buffer.document, path)
+        self.assertNotIn("version", json.loads(path.read_text()))
         loaded = load_workflow_document(path)
-        self.assertEqual(loaded.workflow_id, load_workflow_document(path).workflow_id)
+        self.assertEqual(loaded, self.buffer.document)
         buffer = WorkflowEditBuffer(loaded)
         buffer.rename_graph("Renamed")
         buffer.update_node_title("edit", "New title")

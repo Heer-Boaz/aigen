@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -15,6 +16,17 @@ from aigen.workflow_results_tui import WorkflowResults
 
 
 class WorkflowResultContractTests(unittest.TestCase):
+    def test_image_form_saves_only_fields(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "form.json"
+            form = ImageEditForm()
+            form.add_slot("image")
+            form.save(path)
+            self.assertEqual(set(json.loads(path.read_text())), {"fields"})
+            loaded = ImageEditForm()
+            loaded.load(path)
+            self.assertEqual(loaded.fields, form.fields)
+
     def test_form_import_preserves_cli_whitespace_default_seed_and_input_order(self):
         with TemporaryDirectory() as directory:
             source = Path(directory) / "source.png"

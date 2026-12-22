@@ -111,12 +111,10 @@ whose completion event was lost during a forced kill.
 
 ## Documents and results
 
-Each document has a persistent `workflow_id`. Rename, Save As, undo/redo, and
-editor restarts retain it. Old documents obtain an ID from their original
-absolute path when loaded, then save it in document version 4. Copying the JSON
-with its ID preserves the same history; creating a new workflow creates a new
-ID. Pre-version-4 execution directories remain on disk but do not appear in
-the new ID-based history automatically.
+Workflow JSON has no version field or migration step. Each document has a
+persistent `workflow_id`. Rename, Save As, undo/redo, and editor restarts
+retain it. A copy with the same ID shares the original result history.
+Creating a new workflow generates a new ID.
 
 By default, run records live under
 `runs/workflows/runs/<workflow_id>/<attempt>/`. They contain the authored

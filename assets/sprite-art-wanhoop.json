@@ -1,5 +1,4 @@
 {
-  "version": 1,
   "fields": [
     {
       "name": "prompt",
@@ -8,6 +7,14 @@
     {
       "name": "model",
       "value": "flux2-klein"
+    },
+    {
+      "name": "sampler",
+      "value": "flowmatch-euler"
+    },
+    {
+      "name": "scheduler",
+      "value": "flowmatch-dynamic-shift"
     },
     {
       "name": "aspect_ratio",
@@ -27,6 +34,10 @@
     },
     {
       "name": "guidance",
+      "value": ""
+    },
+    {
+      "name": "strength",
       "value": ""
     },
     {

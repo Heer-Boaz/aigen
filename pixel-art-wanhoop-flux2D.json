@@ -1,5 +1,4 @@
 {
-  "version": 3,
   "fields": [
     {
       "name": "prompt",
@@ -36,6 +35,10 @@
     {
       "name": "guidance",
       "value": "4.0"
+    },
+    {
+      "name": "strength",
+      "value": ""
     },
     {
       "name": "output_dir",

@@ -376,7 +376,7 @@ def compile_workflow(
             for node_id in execution_order
             if node_id not in connected_sources
         ),
-        digest=_execution_digest(document, frozen_nodes),
+        digest=_execution_digest(frozen_nodes),
     )
 
 
@@ -751,11 +751,9 @@ def _resolve_random_seeds(document: WorkflowGraph, scope: Sequence[str]) -> Work
 
 
 def _execution_digest(
-    document: WorkflowGraph,
     compiled_nodes: MappingProxyType[str, CompiledNode],
 ) -> str:
     payload = {
-        "version": document.version,
         "nodes": [
             {
                 "id": node.id,
