@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import base64
+from contextlib import contextmanager
+from collections.abc import Iterator
+from typing import BinaryIO
 import os
 from pathlib import Path
 import platform
@@ -38,14 +41,20 @@ def export_artifact(source: Path, destination: Path, *, expected_sha256: str | N
     destination = destination.expanduser().resolve()
     if source.suffix.lower() != destination.suffix.lower():
         raise ValueError(f"export keeps the original format; use the {source.suffix} extension")
+    with atomic_export(destination) as temporary, source.open("rb") as stream:
+        if expected_sha256 is None:
+            shutil.copyfileobj(stream, temporary)
+        elif copy_sha256(stream, temporary) != expected_sha256:
+            raise ValueError(f"artifact changed since this result was recorded: {source}")
+    return destination
+
+
+@contextmanager
+def atomic_export(destination: Path) -> Iterator[BinaryIO]:
+    """Publish a complete file exclusively, including when another writer races us."""
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".aigen-export-") as temporary:
-        with source.open("rb") as stream:
-            if expected_sha256 is None:
-                shutil.copyfileobj(stream, temporary)
-            elif copy_sha256(stream, temporary) != expected_sha256:
-                raise ValueError(f"artifact changed since this result was recorded: {source}")
+        yield temporary
         temporary.flush()
         os.fsync(temporary.fileno())
         os.link(temporary.name, destination)
-    return destination

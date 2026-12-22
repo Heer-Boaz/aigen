@@ -6,7 +6,7 @@ from typing import Literal
 
 from aigen.manifest_io import read_json
 from aigen.workflow_document_io import load_workflow_document
-from aigen.workflow_graph import ImageSelectionNode, WorkflowGraph
+from aigen.workflow_graph import ImageSelectionNode, ImageSourceNode, ImageExportNode, WorkflowGraph
 from aigen.workflow_results import has_viewable_output
 from aigen.workflow_run_state import WorkflowExecutionSnapshot
 
@@ -102,6 +102,12 @@ def next_workflow_step(document: WorkflowGraph, applicable: dict[str, Path],
     terminal = document.execution_targets(targets)
     viewable = tuple(node_id for node_id in terminal if has_viewable_output(document.node(node_id)))
     if viewable and all(node_id in applicable for node_id in terminal):
+        # Directory contents and external exports can change without a graph edit.
+        scope = set(document.execution_scope(targets))
+        for node in document.nodes:
+            if node.id in scope and (isinstance(node, ImageExportNode) or
+                                     isinstance(node, ImageSourceNode) and node.config.mode == "directory"):
+                return WorkflowStep('run', 'Run', 'Run with current files.', targets=targets)
         return WorkflowStep('results', 'View results', 'View completed outputs for these settings.', targets=viewable)
     has_choice = any(isinstance(node, ImageSelectionNode) and node.config.selected is not None for node in document.nodes)
     return WorkflowStep('run', 'Continue' if has_choice else 'Run',

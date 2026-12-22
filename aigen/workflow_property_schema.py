@@ -4,7 +4,11 @@ from aigen.workflow_graph import NodeKind, WorkflowNode
 # Primary fields reflect each node's task. Remaining model fields stay editable
 # in Advanced; backend relevance is independently owned by the inspector.
 PRIMARY_FIELDS = {
-    NodeKind.IMAGE_SOURCE: ('path',),
+    NodeKind.RESIZE: ('width', 'height'),
+    NodeKind.COLOR_TRANSFER: ('sigma', 'strength'),
+    NodeKind.PALETTE_REDUCTION: ('colors',),
+    NodeKind.IMAGE_SOURCE: ('mode', 'path', 'filter'),
+    NodeKind.IMAGE_EXPORT: ('path', 'filename', 'format'),
     NodeKind.VIDEO_SOURCE: ('path',),
     NodeKind.AUDIO_SOURCE: ('path', 'stream_index'),
     NodeKind.REFERENCE_PACK: ('path',),

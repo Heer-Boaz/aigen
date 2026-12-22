@@ -27,7 +27,8 @@ from aigen.workflow_graph import (
     CharacterEditNode,
     BindMaskNode, SamSegmentNode, CharacterRefineNode,
     ImageSelectionNode,
-    ImagePostprocessNode,
+    ImagePostprocessNode, ImageSourceNode, ImageExportNode,
+    ColorTransferNode, ResizeNode, PaletteReductionNode,
     VosrPostprocessConfig,
     WorkflowGraph,
     WorkflowNode,
@@ -308,7 +309,11 @@ def _node_property_options(
     field_name: str,
 ) -> tuple[tuple[str, object], ...] | None:
     values: tuple[str, ...] | None = None
-    if isinstance(node, (ImageEditNode, CharacterEditNode)):
+    if isinstance(node, ImageSourceNode) and field_name == "mode":
+        values = ("file", "directory")
+    elif isinstance(node, ImageExportNode) and field_name == "format":
+        values = ("original", "png", "webp", "jpeg")
+    elif isinstance(node, (ImageEditNode, CharacterEditNode)):
         if isinstance(node, CharacterEditNode) and field_name == "pose_mode" and node.config.backend == "flux2-klein":
             values = ("native",)
         elif field_name == "backend":
@@ -355,6 +360,8 @@ def _config_fields(node: WorkflowNode) -> tuple[str, ...]:
 def _visible_config_fields(node: WorkflowNode) -> tuple[str, ...]:
     fields = _config_fields(node)
     hidden: set[str] = set()
+    if isinstance(node, ImageSourceNode) and node.config.mode == "file":
+        hidden.add("filter")
     if isinstance(node, CharacterEditNode) and node.config.backend == "flux2-klein":
         hidden.update(("structure_control", "max_sequence_length", "guidance_scale"))
     if (
@@ -374,6 +381,16 @@ def _visible_config_fields(node: WorkflowNode) -> tuple[str, ...]:
     return tuple(field for field in fields if field not in hidden)
 
 def _node_description(node: WorkflowNode) -> str:
+    if isinstance(node, ImageExportNode):
+        return "Output directory. Use {original_name} for the filename or {stem} for its base. Existing files are protected."
+    if isinstance(node, ImageSourceNode) and node.config.mode == "directory":
+        return "Process matching files directly in this folder. Filter with a glob such as *.png."
+    if isinstance(node, ColorTransferNode):
+        return "Source supplies colors. Target sets detail, dimensions and alpha. Sigma is in target pixels. Strength ranges from 0 to 1."
+    if isinstance(node, ResizeNode):
+        return "Stretch to the exact width and height in pixels using Lanczos resampling."
+    if isinstance(node, PaletteReductionNode):
+        return "Limit visible RGB colors to 2–256 per image. Keep the original alpha channel."
     paragraphs: list[str] = []
     if isinstance(node, ImageSelectionNode):
         selected = node.config.selected

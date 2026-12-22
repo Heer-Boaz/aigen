@@ -8,6 +8,9 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 
+IMAGE_EXTENSIONS = frozenset({".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"})
+
+
 @contextmanager
 def open_image(path: Path) -> Iterator[Image.Image]:
     """Decode pixels in display orientation, retaining color mode and metadata."""

@@ -20,7 +20,7 @@ from aigen.tui_dialogs import PromptDialog
 from aigen.tui_action_button import ActionButton
 from aigen.tui_result_records import ResultRecords
 from aigen.workflow_result_widgets import ResultComparison, ResultPreview
-from aigen.workflow_artifacts import (AudioArtifact, ImageArtifact, ImageCandidate, ImageCollectionArtifact, MaskArtifact,
+from aigen.workflow_artifacts import (AudioArtifact, ImageArtifact, ImageBatchArtifact, ImageCandidate, ImageCollectionArtifact, MaskArtifact,
     ImageSequenceArtifact, KeyframeArtifact, ReferencePackArtifact, VideoArtifact)
 from aigen.workflow_media_results import (MediaCandidate, export_media, media_label, media_path,
     media_preview, resolve_media_result)
@@ -162,6 +162,7 @@ class WorkflowResults(ModalScreen[tuple[str, ImageResultReference] | None]):
             index = next((index for index, candidate in enumerate(candidates)
                           if isinstance(candidate, ImageCandidate) and pinned is not None and candidate.reference.producer_signature == pinned.producer_signature
                           and candidate.reference.output_port == pinned.output_port
+                          and candidate.reference.filename == pinned.filename
                           and candidate.image.identity == pinned.artifact_identity), 0)
             self.inspect_candidate(candidates[index], index, view_id)
         else:
@@ -172,6 +173,8 @@ class WorkflowResults(ModalScreen[tuple[str, ImageResultReference] | None]):
         if self.saved_selection is not None and path == Path(self.saved_selection.manifest_path):
             selected = self.saved_selection
             image = result.outputs.get(selected.output_port)
+            if isinstance(image, ImageBatchArtifact) and selected.filename is not None:
+                image = image.images.get(selected.filename)
             if (result.signature != selected.producer_signature or not isinstance(image, ImageArtifact)
                     or image.identity != selected.artifact_identity):
                 raise ValueError("Saved selection no longer matches its recorded result")
@@ -179,6 +182,8 @@ class WorkflowResults(ModalScreen[tuple[str, ImageResultReference] | None]):
         for port, output in result.outputs.items():
             if isinstance(output, ImageCollectionArtifact):
                 candidates.extend(output.candidates)
+            elif isinstance(output, ImageBatchArtifact):
+                candidates.extend(result.candidate(path, port, name) for name in output.images)
             elif isinstance(output, ImageArtifact):
                 candidates.append(result.candidate(path, port))
             elif isinstance(output, (VideoArtifact, ImageSequenceArtifact, AudioArtifact, MaskArtifact)):
@@ -307,6 +312,8 @@ class WorkflowResults(ModalScreen[tuple[str, ImageResultReference] | None]):
                 candidate = self.candidates[self.highlighted_index]
                 filename = (f"image-seed-{candidate.seed}.png" if isinstance(candidate, ImageCandidate)
                             else "frames.zip" if isinstance(candidate.artifact, ImageSequenceArtifact) else media_path(candidate.artifact).name)
+                if isinstance(candidate, ImageCandidate) and candidate.reference.filename:
+                    filename = Path(candidate.reference.filename).with_suffix(Path(candidate.image.path).suffix).name
                 self.app.push_screen(PromptDialog("Export original result", "Destination path", str(Path.cwd() / filename)),
                                      lambda path: self._export_destination(candidate, path))
             elif action in ("result-open", "result-select", "result-log"):

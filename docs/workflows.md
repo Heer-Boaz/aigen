@@ -307,3 +307,52 @@ does not claim that the corresponding model weights are installed.
 terminal nodes and the prerequisites they need, stopping at saved selections.
 The TUI's default image template is intentionally unfilled; provide references
 and an edit instruction before running it.
+
+## Image transforms and folder processing
+
+Use **+ Node** to insert any of these operations. Each produces an `image` output.
+
+| Node | Inputs | Controls |
+| --- | --- | --- |
+| Resize (`resize`) | `image` | `width` and `height` in pixels. Lanczos stretches to the exact dimensions. |
+| Color Transfer (`color-transfer`) | `source` supplies colors, `target` supplies detail, dimensions and alpha | `sigma` is the Gaussian blur radius parameter in target pixels (default 5, positive). `strength` scales the correction from 0 to 1 (default 1). |
+| Palette Reduction (`palette-reduction`) | `image` | `colors` limits visible RGB colors per image (2–256, default 32). Alpha stays independent. |
+
+Color Transfer aligns Source to Target and blurs their signed RGB difference.
+Larger sigma values transfer broader color shifts. Transparent areas contribute
+no color. Use spatially corresponding images for this operation.
+
+### Save a directory workflow
+
+1. Set **Image Source** to **directory**. Choose a folder and a case-sensitive
+   filename filter such as `*.png` (default `*`). The engine reads supported
+   images directly in the folder, in filename order.
+2. Connect ordinary image operations. Branches from the same directory stay
+   aligned. A single file on a second input acts as a fixed reference.
+   Combining two independent directory sources in one operation is unsupported.
+3. Connect **Image Export** and choose a destination. The default
+   `{original_name}` keeps the input filename and format. Use `{stem}-small`
+   for a suffix, and choose PNG, WebP or JPEG to change format. WebP conversion
+   is lossless. JPEG conversion is lossy and rejects transparent pixels.
+4. Save and press **F5**, or run `aigen workflow run --input flow.json`.
+   Directory paths are relative to the workflow file. Unsaved workflows and
+   existing single-file source paths use the project root.
+
+The run checks for duplicate and existing output paths before starting.
+Use a fresh destination to repeat an export. Each file is published atomically.
+A failed run can leave earlier exports in place. Results lists individual
+images under their names. Unchanged images reuse cached steps, and compatible
+model requests run together.
+
+### Override directories for one run
+
+```sh
+aigen workflow run --input flow.json --input-dir originals --output-dir exports
+```
+
+CLI paths are relative to the working directory. Either override can be
+used on its own. For a graph without Image Export, `--output-dir` adds an
+export for this run. Use `--source NODE_ID` to choose which image source to
+replace and `--target NODE_ID` to choose an endpoint. The saved document
+stays unchanged. The equivalent `workflow batch` command requires both
+directory arguments and uses the same executor.

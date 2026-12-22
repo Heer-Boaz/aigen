@@ -32,8 +32,12 @@ from aigen.generation.image_edit import (
     validate_image_edit_inputs,
 )
 from aigen.manifest_io import ManifestIOError
-from aigen.runtime_profiles import resolve_project_path
+from aigen.runtime_profiles import PROJECT_ROOT, resolve_project_path
+from aigen.workflow_batch import CompiledImageExport, directory_names, plan_export
 from aigen.workflow_graph import (
+    ResizeNode, ResizeConfig,
+    ColorTransferNode, ColorTransferConfig,
+    PaletteReductionNode, PaletteReductionConfig,
     AnimeGenI2VNode,
     AnimeGenI2VConfig,
     ExtractVideoFramesConfig,
@@ -50,7 +54,7 @@ from aigen.workflow_graph import (
     ImageSelectionNode,
     ImageResultReference,
     ImagePostprocessNode,
-    ImageSourceNode,
+    ImageSourceNode, ImageExportNode,
     LoraSourceNode,
     PixelArtFixerConfig,
     ReferencePackNode,
@@ -80,6 +84,7 @@ from aigen.workflow_graph import (VideoSourceNode, AudioSourceNode, PositionedKe
 @dataclass(frozen=True)
 class CompiledImageSourceConfig:
     path: Path
+    filenames: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -220,10 +225,14 @@ CompiledPostprocessConfig: TypeAlias = (
 )
 CompiledNodeConfig: TypeAlias = (
     CompiledImageSourceConfig
+    | CompiledImageExport
     | CompiledReferencePackConfig
     | CompiledLoraSourceConfig
     | CompiledImageEditConfig
     | CompiledCharacterRefineConfig
+    | ResizeConfig
+    | ColorTransferConfig
+    | PaletteReductionConfig
     | BindMaskConfig
     | SamSegmentConfig
     | CompiledPostprocessConfig
@@ -249,6 +258,8 @@ class CompiledNode:
         tuple[WorkflowConnection, ...],
     ]
     config: CompiledNodeConfig
+    image_names: tuple[str, ...] = ()
+    batch_source: str | None = None
 
     @property
     def id(self) -> str:
@@ -269,7 +280,7 @@ class CompiledWorkflow:
 
 
 def compile_workflow(
-    document: WorkflowGraph, *, target_node_ids: Sequence[str] | None = None,
+    document: WorkflowGraph, *, target_node_ids: Sequence[str] | None = None, base_dir: Path = PROJECT_ROOT,
 ) -> CompiledWorkflow:
     scope = document.execution_scope(target_node_ids)
     incoming = document.execution_inputs()
@@ -281,6 +292,7 @@ def compile_workflow(
     nodes_by_id = {node.id: node for node in document.nodes}
     execution_order = tuple(TopologicalSorter(predecessors).static_order())
     compiled_nodes: dict[str, CompiledNode] = {}
+    reserved: set[Path] = set()
     for node_id in execution_order:
         node = nodes_by_id[node_id]
         node_incoming = incoming[node.id]
@@ -312,10 +324,36 @@ def compile_workflow(
             if isinstance(node, CharacterEditNode) and node.config.backend == "flux2-klein":
                 if "scene" in node_incoming or ("pose" in node_incoming and node.config.pose_mode == "keypoint"):
                     raise ValueError(f"node {node.id}: structural depth/edge/keypoint controls require the explicit Qwen character route")
+        parents = [compiled_nodes[wire.source.node_id] for wires in node_incoming.values() for wire in wires]
+        batches = {parent.batch_source for parent in parents if parent.batch_source is not None}
+        if len(batches) > 1:
+            raise ValueError(f"{node.id} cannot combine independent directories")
+        batch_source = next(iter(batches), None)
+        if batch_source and node_definition(node.kind).output("image") is None:
+            raise ValueError(f"{node.id} requires a single image, received a directory")
+        if batch_source:
+            names = next(parent.image_names for parent in parents if parent.batch_source)
+        elif isinstance(node, ColorTransferNode):
+            names = compiled_nodes[node_incoming["target"][0].source.node_id].image_names
+        else:
+            names = next((parent.image_names for parent in parents if parent.image_names), ())
+        if isinstance(node, ImageExportNode):
+            config = plan_export(node.config, names or (f"{node.id}.png",), base_dir, reserved)
+            names = config.filenames
+        elif isinstance(node, ImageSourceNode) and node.config.mode == "directory":
+            if not node.config.path.strip():
+                raise ValueError(f"source directory is required for node {node.id}")
+            directory = (base_dir / Path(node.config.path).expanduser()).resolve()
+            names = directory_names(directory, node.config.filter)
+            config = CompiledImageSourceConfig(directory, names)
+            batch_source = node.id
+        else:
+            config = _compile_node_config(node, input_ports=node_incoming)
+            if isinstance(config, CompiledImageSourceConfig):
+                names = (config.path.name,)
         compiled_nodes[node.id] = CompiledNode(
-            node=node,
-            incoming=MappingProxyType(node_incoming),
-            config=_compile_node_config(node, input_ports=node_incoming),
+            node=node, incoming=MappingProxyType(node_incoming), config=config,
+            image_names=names, batch_source=batch_source,
         )
 
     frozen_predecessors = MappingProxyType(
@@ -343,15 +381,15 @@ def compile_workflow(
 
 
 def compile_workflow_run(
-    document: WorkflowGraph, *, target_node_ids: Sequence[str] | None = None,
+    document: WorkflowGraph, *, target_node_ids: Sequence[str] | None = None, base_dir: Path = PROJECT_ROOT,
 ) -> CompiledWorkflow:
     scope = document.execution_scope(target_node_ids)
-    compiled = compile_workflow(_resolve_random_seeds(document, scope), target_node_ids=target_node_ids)
+    compiled = compile_workflow(_resolve_random_seeds(document, scope), target_node_ids=target_node_ids, base_dir=base_dir)
     return replace(compiled, document=document)
 
 
 def execution_config_payload(config: CompiledNodeConfig) -> dict[str, object]:
-    if isinstance(config, (BindMaskConfig, SamSegmentConfig)):
+    if isinstance(config, (BindMaskConfig, SamSegmentConfig, ResizeConfig, ColorTransferConfig, PaletteReductionConfig)):
         return config.model_dump(mode="json")
     if isinstance(config, CompiledCharacterRefineConfig):
         settings = config.settings
@@ -376,7 +414,11 @@ def execution_config_payload(config: CompiledNodeConfig) -> dict[str, object]:
             "output_port": config.reference.output_port,
             "artifact_identity": config.reference.artifact_identity,
         }
+    if isinstance(config, CompiledImageExport):
+        return {"directory": str(config.directory), "filenames": config.filenames}
     if isinstance(config, CompiledImageSourceConfig):
+        if config.filenames:
+            return {"path": str(config.path), "filenames": config.filenames}
         return {"path": config.path.as_posix()}
     if isinstance(config, CompiledReferencePackConfig):
         return {"path": config.pack.path.as_posix()}
@@ -445,7 +487,7 @@ def _execution_seed(
 
 
 def _compile_node_config(node: WorkflowNode, *, input_ports: Collection[str]) -> CompiledNodeConfig:
-    if isinstance(node, BindMaskNode):
+    if isinstance(node, (BindMaskNode, ResizeNode, ColorTransferNode, PaletteReductionNode)):
         return node.config
     if isinstance(node, SamSegmentNode):
         from aigen.workflow_mask_execution import sam_segmentation_arguments

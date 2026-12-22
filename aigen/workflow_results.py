@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from aigen.manifest_io import read_json, sha256_file
-from aigen.workflow_artifacts import ImageArtifact, ImageCandidate, WorkflowArtifact
+from aigen.workflow_artifacts import ImageArtifact, ImageBatchArtifact, ImageCandidate, WorkflowArtifact
 from aigen.workflow_cache import NodeExecutionDetails, NodeExecutionProvenance, WorkflowNodeCache
 from aigen.workflow_graph import ArtifactType, ImageResultReference, NodeKind, WorkflowNode, node_definition
 
@@ -36,8 +36,10 @@ class NodeResultManifest(BaseModel):
     details: NodeExecutionDetails | None = None
     image_origins: dict[str, ImageResultReference] = Field(default_factory=dict)
 
-    def candidate(self, manifest_path: Path, port: str) -> ImageCandidate:
+    def candidate(self, manifest_path: Path, port: str, filename: str | None = None) -> ImageCandidate:
         image = self.outputs[port]
+        if isinstance(image, ImageBatchArtifact) and filename is not None:
+            image = image.images[filename]
         if not isinstance(image, ImageArtifact):
             raise ValueError(f"{self.node_id}.{port} is not an image")
         reference = self.image_origins.get(port)
@@ -45,12 +47,12 @@ class NodeResultManifest(BaseModel):
             reference = ImageResultReference(
                 manifest_path=manifest_path.as_posix(),
                 producer_signature=self.signature,
-                output_port=port,
+                output_port=port, filename=filename,
                 artifact_identity=image.identity,
             )
         return ImageCandidate(
             node_id=self.node_id,
-            title=self.title or self.node_id,
+            title=filename or self.title or self.node_id,
             image=image,
             reference=reference,
             seed=self.details.measured_outputs.get(port, {}).get("seed", self.details.effective_config.get("seed"))
@@ -78,6 +80,8 @@ def resolve_image_result(reference: ImageResultReference, *, verify_contents: bo
     if reference.output_port not in result.outputs:
         raise ValueError(f"selected output {reference.output_port!r} is absent from its result")
     image = result.outputs[reference.output_port]
+    if isinstance(image, ImageBatchArtifact) and reference.filename is not None:
+        image = image.images.get(reference.filename)
     if not isinstance(image, ImageArtifact) or image.identity != reference.artifact_identity:
         raise ValueError("selected image identity no longer matches its result")
     if result.cache_manifest is not None:
@@ -88,9 +92,10 @@ def resolve_image_result(reference: ImageResultReference, *, verify_contents: bo
                 or (image.content_sha256 is not None and cached_image.content_sha256 != image.content_sha256)):
             raise ValueError("selected image no longer matches its immutable cache entry")
         return cached_image
-    if verify_contents and sha256_file(Path(image.path)) != image.identity:
+    checksum = image.content_sha256 or image.identity
+    if verify_contents and sha256_file(Path(image.path)) != checksum:
         raise ValueError(f"selected source image changed: {image.path}")
-    return image.model_copy(update={"content_sha256": image.identity})
+    return image.model_copy(update={"content_sha256": checksum})
 
 
 def node_result_history(runs_root: Path, workflow_id: str, node_id: str) -> tuple[Path, ...]:

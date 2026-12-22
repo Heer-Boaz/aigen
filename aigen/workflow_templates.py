@@ -32,6 +32,9 @@ from aigen.generation.image_edit import (
     image_edit_backend_settings,
 )
 from aigen.workflow_graph import (
+    ResizeNode,
+    ColorTransferNode,
+    PaletteReductionNode,
     AnimeGenI2VConfig,
     AnimeGenI2VNode,
     ExtractVideoFramesNode,
@@ -43,7 +46,7 @@ from aigen.workflow_graph import (
     BindMaskNode, SamSegmentNode, CharacterRefineNode,
     ImagePostprocessConfig,
     ImagePostprocessNode,
-    ImageSourceNode,
+    ImageSourceNode, ImageExportNode,
     LoraSourceNode,
     NodeKind,
     ImageCollectionNode,
@@ -97,6 +100,14 @@ def create_workflow_node(
             return HunyuanI2VNode(**common)
         case NodeKind.ASSEMBLE_VIDEO:
             return AssembleVideoNode(**common)
+        case NodeKind.RESIZE:
+            return ResizeNode(**common)
+        case NodeKind.COLOR_TRANSFER:
+            return ColorTransferNode(**common)
+        case NodeKind.PALETTE_REDUCTION:
+            return PaletteReductionNode(**common)
+        case NodeKind.IMAGE_EXPORT:
+            return ImageExportNode(**common)
         case NodeKind.IMAGE_SOURCE:
             return ImageSourceNode(**common)
         case NodeKind.REFERENCE_PACK:

@@ -22,6 +22,7 @@ StableId: TypeAlias = Annotated[
 class ArtifactType(StrEnum):
     MASK = "mask"
     IMAGE = "image"
+    IMAGE_BATCH = "image-batch"
     REFERENCE_PACK = "reference-pack"
     LORA = "lora"
     VIDEO = "video"
@@ -42,7 +43,11 @@ class NodeKind(StrEnum):
     CHARACTER_EDIT = "character-edit"
     IMAGE_COLLECTION = "image-collection"
     IMAGE_SELECTION = "image-selection"
+    RESIZE = "resize"
+    COLOR_TRANSFER = "color-transfer"
+    PALETTE_REDUCTION = "palette-reduction"
     IMAGE_POSTPROCESS = "image-postprocess"
+    IMAGE_EXPORT = "image-export"
     ANIMEGEN_I2V = "animegen-i2v"
     VIDEO_CONTACT_SHEET = "video-contact-sheet"
     EXTRACT_VIDEO_FRAMES = "extract-video-frames"
@@ -64,8 +69,30 @@ class NodeLayout(WorkflowModel):
     y: int = Field(default=0, ge=0)
 
 
+class ResizeConfig(WorkflowModel):
+    width: int = Field(default=1024, gt=0)
+    height: int = Field(default=1024, gt=0)
+
+
+class ColorTransferConfig(WorkflowModel):
+    sigma: float = Field(default=5.0, gt=0, allow_inf_nan=False)
+    strength: float = Field(default=1.0, ge=0, le=1)
+
+
+class PaletteReductionConfig(WorkflowModel):
+    colors: int = Field(default=32, ge=2, le=256)
+
+
 class ImageSourceConfig(WorkflowModel):
     path: str = ""
+    mode: Literal["file", "directory"] = "file"
+    filter: str = "*"
+
+
+class ImageExportConfig(WorkflowModel):
+    path: str = ""
+    filename: str = "{original_name}"
+    format: Literal["original", "png", "webp", "jpeg"] = "original"
 
 
 class VideoSourceConfig(WorkflowModel):
@@ -158,6 +185,7 @@ class ImageResultReference(WorkflowModel):
     manifest_path: str = Field(min_length=1)
     producer_signature: str = Field(pattern=r"^[0-9a-f]{64}$")
     output_port: str = Field(min_length=1)
+    filename: str | None = None
     artifact_identity: str = Field(min_length=1)
 
 
@@ -270,6 +298,26 @@ class WorkflowNodeBase(WorkflowModel):
     id: StableId
     title: str = Field(min_length=1, max_length=160)
     layout: NodeLayout = Field(default_factory=NodeLayout)
+
+
+class ResizeNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.RESIZE] = NodeKind.RESIZE
+    config: ResizeConfig = Field(default_factory=ResizeConfig)
+
+
+class ColorTransferNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.COLOR_TRANSFER] = NodeKind.COLOR_TRANSFER
+    config: ColorTransferConfig = Field(default_factory=ColorTransferConfig)
+
+
+class PaletteReductionNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.PALETTE_REDUCTION] = NodeKind.PALETTE_REDUCTION
+    config: PaletteReductionConfig = Field(default_factory=PaletteReductionConfig)
+
+
+class ImageExportNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.IMAGE_EXPORT] = NodeKind.IMAGE_EXPORT
+    config: ImageExportConfig = Field(default_factory=ImageExportConfig)
 
 
 class ImageSourceNode(WorkflowNodeBase):
@@ -388,6 +436,10 @@ WorkflowNode: TypeAlias = Annotated[
     | CharacterRefineNode
     | ImageCollectionNode
     | ImageSelectionNode
+    | ResizeNode
+    | ColorTransferNode
+    | PaletteReductionNode
+    | ImageExportNode
     | ImagePostprocessNode
     | AnimeGenI2VNode
     | VideoContactSheetNode
@@ -554,6 +606,29 @@ NODE_DEFINITIONS = MappingProxyType(
             kind=NodeKind.IMAGE_SELECTION,
             label="Selected image",
             inputs=(PortDefinition("collection", (ArtifactType.IMAGE_COLLECTION,), label="Choose from"),),
+            outputs=(_IMAGE_OUTPUT,),
+        ),
+        NodeKind.IMAGE_EXPORT: NodeDefinition(
+            kind=NodeKind.IMAGE_EXPORT, label="Image Export",
+            inputs=(PortDefinition("image", (ArtifactType.IMAGE,), required=True, label="Image"),),
+            outputs=(_IMAGE_OUTPUT,),
+        ),
+        NodeKind.RESIZE: NodeDefinition(
+            kind=NodeKind.RESIZE, label="Resize",
+            inputs=(PortDefinition("image", (ArtifactType.IMAGE,), required=True, label="Image"),),
+            outputs=(_IMAGE_OUTPUT,),
+        ),
+        NodeKind.COLOR_TRANSFER: NodeDefinition(
+            kind=NodeKind.COLOR_TRANSFER, label="Color Transfer",
+            inputs=(
+                PortDefinition("source", (ArtifactType.IMAGE,), required=True, label="Source"),
+                PortDefinition("target", (ArtifactType.IMAGE,), required=True, label="Target"),
+            ),
+            outputs=(_IMAGE_OUTPUT,),
+        ),
+        NodeKind.PALETTE_REDUCTION: NodeDefinition(
+            kind=NodeKind.PALETTE_REDUCTION, label="Palette Reduction",
+            inputs=(PortDefinition("image", (ArtifactType.IMAGE,), required=True, label="Image"),),
             outputs=(_IMAGE_OUTPUT,),
         ),
         NodeKind.IMAGE_POSTPROCESS: NodeDefinition(

@@ -18,6 +18,7 @@ from aigen.workflow_edit_buffer import WorkflowEditBuffer
 from aigen.workflow_graph import (
     AnimeGenI2VNode, CharacterEditConfig, CharacterEditNode, ImageEditConfig, ImageEditNode, ImagePostprocessNode,
     ImageSourceConfig, ImageSourceNode, NodePortRef, PixelArtFixerConfig,
+    ImageExportNode, ImageExportConfig, ResizeNode, ResizeConfig,
     WorkflowConnection, WorkflowGraph,
 )
 from aigen.workflow_inspector import WorkflowInspector
@@ -116,6 +117,40 @@ class WorkflowPropertyBufferTests(unittest.TestCase):
 
 
 class WorkflowPropertyUITests(unittest.IsolatedAsyncioTestCase):
+    async def test_directory_f5_uses_document_directory_and_rescans(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "inputs").mkdir()
+            Image.new("RGBA", (16, 8), (40, 100, 160, 125)).save(root / "inputs/a.png")
+            Image.new("RGB", (4, 4)).save(root / "inputs/skip.jpg")
+            graph = WorkflowGraph(name="Directory", nodes=(
+                ImageSourceNode(id="source", title="Source", config=ImageSourceConfig(
+                    path="inputs", mode="directory", filter="*.png")),
+                ResizeNode(id="scale", title="Resize", config=ResizeConfig(width=8, height=4)),
+                ImageExportNode(id="save", title="Export", config=ImageExportConfig(
+                    path="results", filename="{stem}-small", format="webp")),
+            ), connections=tuple(WorkflowConnection(
+                id=f"wire{i}", source=NodePortRef(node_id=start, port="image"),
+                target=NodePortRef(node_id=end, port="image"),
+            ) for i, (start, end) in enumerate((("source", "scale"), ("scale", "save")))))
+            with patch.object(image_tui, "DEFAULT_WORKFLOW_RUNS_ROOT", root / "runs"):
+                async with open_editor(graph, root) as (app, editor, pilot, path):
+                    await select_node(app, editor, pilot, "source")
+                    self.assertEqual(property_widget(editor, PropertyInput, "filter").value, "*.png")
+                    await pilot.press("f5")
+                    for _ in range(300):
+                        await pilot.pause(0.1)
+                        if app.generation_worker is None:
+                            break
+                    await editor.workers.wait_for_complete()
+                    self.assertEqual(editor.query_one(WorkflowCanvas).runtime_statuses["save"], "completed")
+                    self.assertEqual(str(editor.query_one("#workflow-run", Button).label), "Run")
+                    self.assertEqual([p.name for p in (root / "results").iterdir()], ["a-small.webp"])
+                    with Image.open(root / "results/a-small.webp") as output:
+                        self.assertEqual(output.size, (8, 4))
+                        self.assertEqual(output.getpixel((0, 0))[3], 125)
+                    self.assertEqual(load_workflow_document(path), graph)
+
     async def test_cpu_run_cache_status_edits_reopen_and_stop(self):
         with TemporaryDirectory() as directory:
             directory = Path(directory)

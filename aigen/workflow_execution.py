@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from graphlib import TopologicalSorter
 from hashlib import sha256
+from itertools import repeat
 from pathlib import Path
 from typing import Literal, cast
 from uuid import uuid4
@@ -40,6 +41,7 @@ from aigen.progress import (
     StatusReporter,
 )
 from aigen.system_telemetry import SystemTelemetrySampler
+from aigen.workflow_batch import CompiledImageExport, export_images
 from aigen.workflow_compilation import (
     CompiledImageEditConfig,
     CompiledCharacterEditConfig,
@@ -60,7 +62,7 @@ from aigen.workflow_compilation import (
     CompiledVideoSourceConfig, CompiledAudioSourceConfig,
 )
 from aigen.workflow_artifacts import (
-    ImageArtifact,
+    ImageArtifact, ImageBatchArtifact,
     ImageCollectionArtifact,
     ImageSequenceArtifact,
     LoraArtifact,
@@ -71,6 +73,9 @@ from aigen.workflow_artifacts import (
 )
 from aigen.workflow_document_io import save_workflow_document
 from aigen.workflow_graph import (
+    ResizeNode,
+    ColorTransferNode,
+    PaletteReductionNode,
     ArtifactType,
     ExtractVideoFramesNode,
     FramePostprocessNode,
@@ -81,7 +86,7 @@ from aigen.workflow_graph import (
     ImageSelectionNode,
     ImageResultReference,
     ImagePostprocessNode,
-    ImageSourceNode,
+    ImageSourceNode, ImageExportNode,
     LoraSourceNode,
     NodeKind,
     ReferencePackNode,
@@ -185,6 +190,11 @@ class _PendingNodeExecution:
     signature: str
     provenance: NodeExecutionProvenance
     image_edit_plan: _ResolvedImageEditPlan | None = None
+    item_index: int | None = None
+
+    @property
+    def case_id(self) -> str:
+        return self.node.id if self.item_index is None else f"item-{self.item_index}"
 
 
 @dataclass(frozen=True)
@@ -259,7 +269,13 @@ def execute_workflow(
                         outputs_by_node,
                     )
                     source_outputs = _source_outputs(compiled_node, node_cache, source_store)
-                    if isinstance(node, ImageCollectionNode):
+                    if isinstance(node, ImageExportNode):
+                        value = inputs["image"][0]
+                        _emit(event_sink, node_id=node.id, node_kind=node.kind, status="running")
+                        exported = export_images(cast(CompiledImageExport, compiled_node.config), value)
+                        source_outputs = {"image": _image_batch(exported) if compiled_node.batch_source
+                                          else next(iter(exported.values()))}
+                    elif isinstance(node, ImageCollectionNode):
                         candidates = tuple(
                             load_node_result(node_manifests[wire.source.node_id]).candidate(
                                 node_manifests[wire.source.node_id], wire.source.port,
@@ -296,6 +312,11 @@ def execute_workflow(
                             outputs=dict(source_outputs),
                         )
                         status = "completed"
+                    elif compiled_node.batch_source:
+                        _emit(event_sink, node_id=node.id, node_kind=node.kind, status="running")
+                        outcome, status = _map_images(
+                            compiled_node, inputs, provenance, node_cache, forward_node_progress, run_dir,
+                        )
                     else:
                         cache_hit = node_cache.lookup(
                             signature,
@@ -514,6 +535,52 @@ def execute_workflow(
     return result
 
 
+def _image_batch(images: dict[str, ImageArtifact]) -> ImageBatchArtifact:
+    return ImageBatchArtifact(images=images, identity=_digest([(name, image.identity) for name, image in images.items()]))
+
+
+def _map_images(
+    compiled: CompiledNode, inputs: Mapping[str, Sequence[WorkflowArtifact]],
+    provenance: NodeExecutionProvenance, cache: WorkflowNodeCache, progress: NodeProgressSink,
+    run_dir: Path,
+) -> tuple[_NodeOutcome, Literal["completed", "reused"]]:
+    """Map one compiled node over aligned inputs, broadcasting scalar references."""
+    node = compiled.node
+    groups: dict[tuple[str, str], list[_PendingNodeExecution]] = {}
+    signatures: dict[str, str] = {}
+    results: dict[str, ImageArtifact] = {}
+    seen: set[str] = set()
+
+    def completed(item: _PendingNodeExecution, outcome: _NodeOutcome) -> None:
+        results[item.signature] = cast(ImageArtifact, outcome.outputs["image"])
+
+    # All mapped branches share the same source order, even after an export renames files.
+    streams = {port: tuple(iter(value.images.values()) if isinstance(value, ImageBatchArtifact)
+                           else repeat(value) for value in values) for port, values in inputs.items()}
+    for index, name in enumerate(compiled.image_names):
+        bound = {port: tuple(next(stream) for stream in values) for port, values in streams.items()}
+        signature = _node_signature(compiled, bound, None, provenance)
+        signatures[name] = signature
+        if signature in seen:
+            continue
+        seen.add(signature)
+        hit = cache.lookup(signature, node_kind=node.kind, provenance=provenance)
+        if hit is not None:
+            results[signature] = cast(ImageArtifact, hit.outputs["image"])
+            continue
+        plan = _resolve_image_edit_plan(compiled, bound) if isinstance(node, ImageEditNode) else None
+        item = _PendingNodeExecution(compiled, node, bound, signature, provenance, plan, index)
+        groups.setdefault(_execution_group_key(item), []).append(item)
+
+    for group in groups.values():
+        record_dir = run_dir / "executions" / uuid4().hex
+        record_dir.mkdir(parents=True)
+        _execute_group(group, node_cache=cache, node_progress_sink=progress,
+                       record_dir=record_dir, on_completed=completed)
+    output = _image_batch({name: results[key] for name, key in signatures.items()})
+    return _NodeOutcome({"image": output}), "completed" if groups else "reused"
+
+
 def _next_execution_group(
     pending: Sequence[_PendingNodeExecution],
     order_index: Mapping[str, int],
@@ -637,7 +704,7 @@ def _execute_group(
         for item in group:
             on_completed(item, _execute_node(
                 item, node_cache=node_cache, node_progress_sink=node_progress_sink,
-                record_dir=record_dir,
+                record_dir=record_dir / item.case_id if len(group) > 1 else record_dir,
             ))
 
 
@@ -652,7 +719,7 @@ def _execute_image_edit_group(
     plans = tuple(cast(_ResolvedImageEditPlan, item.image_edit_plan) for item in group)
     with ExitStack() as stack:
         writes = {
-            item.node.id: stack.enter_context(node_cache.begin(
+            item.case_id: stack.enter_context(node_cache.begin(
                 item.signature, node_kind=item.node.kind, provenance=item.provenance,
             ))
             for item in group
@@ -661,31 +728,31 @@ def _execute_image_edit_group(
             backend=plans[0].backend,
             cases=tuple(
                 ImageEditBatchCase(
-                    id=item.node.id, prompt=plan.prompt, image_paths=plan.references,
+                    id=item.case_id, prompt=plan.prompt, image_paths=plan.references,
                     width=plan.width, height=plan.height, seed=plan.seed,
-                    output_path=record_dir / "images" / f"{item.node.id}.png",
+                    output_path=record_dir / "images" / f"{item.case_id}.png",
                 )
                 for item, plan in zip(group, plans, strict=True)
             ),
             loras=plans[0].loras, steps=plans[0].steps, guidance=plans[0].guidance,
             strength=plans[0].strength, sampler=plans[0].sampler, scheduler=plans[0].scheduler,
         )
-        items = {item.node.id: item for item in group}
+        items = {item.case_id: item for item in group}
         completed: set[str] = set()
 
         def output_completed(output: ImageEditBatchOutput) -> None:
             if output.case_id not in items or output.case_id in completed:
                 raise WorkflowExecutionError(f"unexpected or duplicate image-edit output: {output.case_id}")
             item = items[output.case_id]
-            expected = record_dir / "images" / f"{item.node.id}.png"
+            expected = record_dir / "images" / f"{item.case_id}.png"
             if output.path.resolve() != expected:
-                raise WorkflowExecutionError(f"image-edit returned the wrong output for {item.node.id}: {output.path}")
+                raise WorkflowExecutionError(f"image-edit returned the wrong output for {item.case_id}: {output.path}")
             generated = {"image": GeneratedNodeOutput(ArtifactType.IMAGE, (_require_file(expected, item.node),))}
-            outcome = _publish_generated(writes[item.node.id], item, generated, record_dir)
-            completed.add(item.node.id)
+            outcome = _publish_generated(writes[item.case_id], item, generated, record_dir)
+            completed.add(item.case_id)
             on_completed(item, outcome)
 
-        with _node_progress(tuple(items), node_progress_sink, record_dir) as node_progress:
+        with _node_progress(tuple(dict.fromkeys(item.node.id for item in group)), node_progress_sink, record_dir) as node_progress:
             result = run_image_edit_batch(
                 request, progress=node_progress, record_dir=record_dir / "backend",
                 on_output=output_completed,
@@ -825,15 +892,15 @@ def _source_outputs(
             image = image.model_copy(update={"path": str(snapshot.path), "content_sha256": snapshot.sha256})
         return {"image": image}
     if isinstance(node, ImageSourceNode):
-        snapshot = source_store.capture(cast(CompiledImageSourceConfig, compiled_node.config).path)
-        path, identity = snapshot.path, snapshot.sha256
-        return {
-            "image": ImageArtifact(
-                path=path.as_posix(),
-                identity=identity,
-                content_sha256=identity,
-            )
-        }
+        config = cast(CompiledImageSourceConfig, compiled_node.config)
+
+        def capture(path: Path) -> ImageArtifact:
+            snapshot = source_store.capture(path)
+            return ImageArtifact(path=str(snapshot.path), identity=snapshot.sha256, content_sha256=snapshot.sha256)
+
+        if config.filenames:
+            return {"image": _image_batch({name: capture(config.path / name) for name in config.filenames})}
+        return {"image": capture(config.path)}
     if isinstance(node, ReferencePackNode):
         pack = cast(
             CompiledReferencePackConfig,
@@ -1014,10 +1081,10 @@ def _execute_image_postprocess_group(
 ) -> tuple[_NodeOutcome, ...]:
     first_config = cast(CompiledPostprocessConfig, group[0].compiled_node.config)
     sources = tuple(one_artifact(item.inputs, "image", ImageArtifact) for item in group)
-    with _node_progress(tuple(item.node.id for item in group), node_progress_sink, record_dir) as node_progress:
+    with _node_progress(tuple(dict.fromkeys(item.node.id for item in group)), node_progress_sink, record_dir) as node_progress:
         result = _postprocess_images(
             first_config, tuple(Path(source.path) for source in sources), record_dir / "outputs",
-            output_names=tuple(f"{item.node.id}.png" for item in group), progress=node_progress,
+            output_names=tuple(f"{item.case_id}.png" for item in group), progress=node_progress,
         )
     outcomes = []
     for item, output in zip(group, result.outputs, strict=True):
@@ -1057,7 +1124,7 @@ def _publish_generated(
         completed_at=datetime.now(UTC).isoformat(), effective_config=config,
         inputs={port: tuple(artifacts) for port, artifacts in item.inputs.items()},
         measured_outputs=measured, record_dir=record_dir.as_posix(),
-        case_record=(record_dir / "backend" / "cases" / f"{item.node.id}.json").as_posix()
+        case_record=(record_dir / "backend" / "cases" / f"{item.case_id}.json").as_posix()
         if _is_batchable_image_edit(item.image_edit_plan)
         else (record_dir / "outputs" / f"seed-{config['seed']}" / "backend-result.json").as_posix()
         if isinstance(item.node, VIDEO_SEED_SWEEP_NODES)
@@ -1074,6 +1141,8 @@ def _measure_outputs(outputs: Mapping[str, WorkflowArtifact]) -> dict[str, dict[
         if isinstance(artifact, ImageArtifact):
             with Image.open(artifact.path) as image:
                 measured[port] = {"width": image.width, "height": image.height}
+        elif isinstance(artifact, ImageBatchArtifact):
+            measured[port] = {"images": len(artifact.images)}
         elif isinstance(artifact, ImageCollectionArtifact):
             measured[port] = {"candidates": len(artifact.candidates)}
         elif isinstance(artifact, VideoArtifact) and artifact.info is not None:
@@ -1091,6 +1160,25 @@ def _run_generated_node(
     node = pending.node
     inputs = pending.inputs
     with _node_progress((node.id,), node_progress_sink, staging.parent) as node_progress:
+        if isinstance(node, (ResizeNode, ColorTransferNode, PaletteReductionNode)):
+            from aigen.generation.image_transforms import color_transfer, reduce_palette, resize_image
+            from aigen.image_io import open_image
+
+            output = staging / "image.png"
+            if isinstance(node, ColorTransferNode):
+                source = one_artifact(inputs, "source", ImageArtifact)
+                target = one_artifact(inputs, "target", ImageArtifact)
+                with open_image(Path(source.path)) as reference, open_image(Path(target.path)) as detail:
+                    color_transfer(reference, detail, sigma=node.config.sigma, strength=node.config.strength).save(output)
+            else:
+                image = one_artifact(inputs, "image", ImageArtifact)
+                with open_image(Path(image.path)) as pixels:
+                    if isinstance(node, ResizeNode):
+                        result = resize_image(pixels, (node.config.width, node.config.height))
+                    else:
+                        result = reduce_palette(pixels, node.config.colors)
+                    result.save(output)
+            return {"image": GeneratedNodeOutput(ArtifactType.IMAGE, (output,))}
         if isinstance(node, SamSegmentNode):
             from aigen.workflow_mask_execution import execute_sam_node
             return execute_sam_node(node.config, inputs, staging, progress=node_progress)
@@ -1336,6 +1424,8 @@ def _validate_output_contract(
         )
     for port in definitions:
         artifact = outputs[port.name]
+        if isinstance(artifact, ImageBatchArtifact) and ArtifactType.IMAGE in port.artifact_types:
+            continue
         if artifact.type not in port.artifact_types:
             accepted = ", ".join(port.artifact_types)
             raise WorkflowExecutionError(

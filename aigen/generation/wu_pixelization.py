@@ -8,7 +8,9 @@ from typing import Any
 
 import numpy as np
 import torch
-from PIL import Image, ImageOps
+from PIL import Image
+
+from aigen.image_io import image_alpha, open_image
 
 from aigen.generation.wu_pixelization_networks import (
     WuAliasNetwork,
@@ -186,7 +188,7 @@ class WuPixelizer:
             raise WuPixelizationError("cell-size must be at least 2")
 
         started = time.monotonic()
-        source = _load_source(input_path)
+        source, alpha = _load_source(input_path)
         native_width = source.width // cell_size
         native_height = source.height // cell_size
         if native_width == 0 or native_height == 0:
@@ -221,6 +223,8 @@ class WuPixelizer:
                 Image.Resampling.NEAREST,
             )
             output_path.parent.mkdir(parents=True, exist_ok=True)
+            if alpha is not None:
+                native.putalpha(alpha.resize(native.size, Image.Resampling.LANCZOS))
             native.save(output_path)
             peak_vram_mb = round(
                 torch.cuda.max_memory_allocated(self.device) / (1024 * 1024)
@@ -241,10 +245,11 @@ class WuPixelizer:
         )
 
 
-def _load_source(path: Path) -> Image.Image:
+def _load_source(path: Path) -> tuple[Image.Image, Image.Image | None]:
     try:
-        with Image.open(path) as image:
-            source = ImageOps.exif_transpose(image).convert("RGB")
+        with open_image(path) as image:
+            alpha = image_alpha(image)
+            source = image.convert("RGB")
     except OSError as error:
         raise WuPixelizationError(f"cannot read input image {path}: {error}") from error
     while source.width > 4000 or source.height > 4000:
@@ -257,4 +262,4 @@ def _load_source(path: Path) -> Image.Image:
             (source.width * 2, source.height * 2),
             Image.Resampling.BICUBIC,
         )
-    return source
+    return source, alpha

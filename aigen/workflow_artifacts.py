@@ -23,6 +23,12 @@ class ImageArtifact(_ArtifactModel):
     content_sha256: str | None = None
 
 
+class ImageBatchArtifact(_ArtifactModel):
+    type: Literal[ArtifactType.IMAGE_BATCH] = ArtifactType.IMAGE_BATCH
+    images: dict[str, ImageArtifact] = Field(min_length=1)
+    identity: str
+
+
 class MaskArtifact(_ArtifactModel):
     type: Literal[ArtifactType.MASK] = ArtifactType.MASK
     path: str
@@ -123,6 +129,7 @@ class ImageCollectionArtifact(_ArtifactModel):
 
 WorkflowArtifact: TypeAlias = Annotated[
     ImageArtifact
+    | ImageBatchArtifact
     | MaskArtifact
     | ReferencePackArtifact
     | LoraArtifact

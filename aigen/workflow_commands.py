@@ -55,18 +55,18 @@ def add_workflow_commands(subparsers: Any) -> None:
     validate.add_argument("--input", type=Path, required=True)
     validate.add_argument("--target", action="append", dest="targets", help="Execute only this node and its dependencies; repeat for multiple targets")
 
-    run = operations.add_parser(
-        "run",
-        help="Execute a workflow with exact-node resume",
-    )
-    run.add_argument("--input", type=Path, required=True)
-    run.add_argument("--target", action="append", dest="targets", help="Execute only this node and its dependencies; repeat for multiple targets")
+    run = operations.add_parser("run", help="Execute a workflow with exact-node resume")
+    batch = operations.add_parser("batch", help="Run an image workflow with directory overrides")
+    for parser in (run, batch):
+        parser.add_argument("--input", type=Path, required=True, help="Workflow document")
+        parser.add_argument("--input-dir", type=Path, required=parser is batch)
+        parser.add_argument("--output-dir", type=Path, required=parser is batch)
+        parser.add_argument("--source", help="Image source node ID to bind to each file")
+        parser.add_argument("--target", action="append", dest="targets", help="Execute only this node and its dependencies")
+        parser.add_argument("--runs-root", type=Path, default=DEFAULT_WORKFLOW_RUNS_ROOT)
+    run.add_argument("--base-dir", type=Path, help=argparse.SUPPRESS)
+    batch.set_defaults(run_id=None, base_dir=None)
     run.add_argument("--run-id", help="Preassigned execution ID for a supervising caller")
-    run.add_argument(
-        "--runs-root",
-        type=Path,
-        default=DEFAULT_WORKFLOW_RUNS_ROOT,
-    )
 
 
 def run_workflow_command(
@@ -93,7 +93,7 @@ def run_workflow_command(
             }
         elif args.workflow_operation == "validate":
             path = args.input.expanduser().resolve()
-            workflow = compile_workflow(load_workflow_document(path), target_node_ids=args.targets)
+            workflow = compile_workflow(load_workflow_document(path), target_node_ids=args.targets, base_dir=path.parent)
             payload = {
                 "status": "completed",
                 "kind": "workflow-validation",
@@ -101,10 +101,17 @@ def run_workflow_command(
                 "workflow_digest": workflow.digest,
                 "execution_order": list(workflow.execution_order),
             }
-        elif args.workflow_operation == "run":
+        elif args.workflow_operation in ("run", "batch"):
+            from aigen.workflow_batch import bind_directories
+            path = args.input.expanduser().resolve()
+            graph = load_workflow_document(path)
+            targets = tuple(args.targets) if args.targets else None
+            if getattr(args, "input_dir", None) or getattr(args, "output_dir", None) or getattr(args, "source", None):
+                graph, targets = bind_directories(
+                    graph, targets, input_dir=args.input_dir, output_dir=args.output_dir, source=args.source,
+                )
             workflow = compile_workflow_run(
-                load_workflow_document(args.input.expanduser().resolve()),
-                target_node_ids=args.targets,
+                graph, target_node_ids=targets, base_dir=getattr(args, "base_dir", None) or path.parent,
             )
             forward_progress = os.environ.get("AIGEN_PROGRESS") == "json"
 
@@ -149,6 +156,10 @@ def run_workflow_command(
                     run_id=args.run_id,
                 )
                 payload = run_result.to_json()
+                if args.workflow_operation == "batch":
+                    images = next(iter(run_result.terminal_outputs.values()))["image"]
+                    payload.update(kind="workflow-batch", output_dir=str(args.output_dir.expanduser().resolve()),
+                                   exports=list(images.images))
                 emit_event(
                     {
                         "kind": payload["kind"],

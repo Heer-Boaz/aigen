@@ -42,6 +42,7 @@ from aigen.runtime_profiles import (
     display_project_path,
     resolve_project_path,
 )
+from aigen.image_io import IMAGE_EXTENSIONS
 from aigen.sam_prompt_canvas import SAMPromptCanvas
 from aigen.sam_prompt_dialog import SAMPromptDialog
 from aigen.sam_prompt_selection import SAMPromptSelection
@@ -66,7 +67,7 @@ from aigen.workflow_editor import WorkflowEditor
 from aigen.workflow_execution import WORKFLOW_EVENT_PREFIX
 from aigen.workflow_graph import (
     AudioSourceNode,
-    ImageSourceNode,
+    ImageSourceNode, ImageExportNode,
     LoraSourceNode,
     ReferencePackNode,
     VideoSourceNode,
@@ -92,7 +93,6 @@ CONFIG_ROOT = (
     else Path.home() / ".config"
 )
 STATE_PATH = CONFIG_ROOT / "aigen" / "image-tui.json"
-IMAGE_EXTENSIONS = frozenset({".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"})
 VIDEO_EXTENSIONS = frozenset({".avi", ".m4v", ".mkv", ".mov", ".mp4", ".webm"})
 AUDIO_EXTENSIONS = VIDEO_EXTENSIONS | frozenset({".aac", ".aif", ".aiff", ".flac", ".m4a", ".mp3", ".ogg", ".opus", ".wav", ".wma"})
 CONFIG_EXTENSIONS = frozenset({".json"})
@@ -1273,7 +1273,15 @@ class ImageGenerationApp(App[None]):
         if editor is None:
             return
         node = self.workflow_buffer.document.node(event.node_id)
-        if isinstance(node, ImageSourceNode):
+        directory = isinstance(node, ImageExportNode) or (
+            isinstance(node, ImageSourceNode) and node.config.mode == "directory"
+        )
+        value = event.current_value
+        if directory:
+            title = "Select image directory"
+            extensions = frozenset()
+            value = str(self._workflow_base_dir() / Path(value).expanduser())
+        elif isinstance(node, ImageSourceNode):
             title = "Select image"
             extensions = IMAGE_EXTENSIONS
         elif isinstance(node, VideoSourceNode):
@@ -1292,32 +1300,41 @@ class ImageGenerationApp(App[None]):
             raise RuntimeError(f"node {node.id!r} has no browsable path")
         self.push_screen(
             FileBrowser(
-                self._browser_start(event.current_value),
+                self._browser_start(value),
                 title=title,
-                directories_only=False,
+                directories_only=directory,
                 extensions=extensions,
                 select_label="Select",
             ),
             lambda path: self._apply_workflow_browsed_path(
                 event.node_id,
                 event.field_name,
-                path,
+                path, directory,
             ),
         )
+
+    def _workflow_base_dir(self) -> Path:
+        path = self.workflow_buffer.document_path
+        return path.parent if path else PROJECT_ROOT
 
     def _apply_workflow_browsed_path(
         self,
         node_id: str,
         field_name: str,
         path: Path | None,
+        directory: bool,
     ) -> None:
         if path is None or self.workflow_editor is None:
             return
+        if directory:
+            path = Path(os.path.relpath(path, self._workflow_base_dir()))
+        else:
+            path = Path(display_project_path(path))
         self.run_worker(
             self.workflow_editor.apply_browsed_path(
                 node_id,
                 field_name,
-                Path(display_project_path(path)),
+                path,
             ),
             group="workflow-property",
             exclusive=True,
@@ -1355,6 +1372,7 @@ class ImageGenerationApp(App[None]):
                 "run",
                 "--input",
                 request_path.as_posix(),
+                "--base-dir", str(self._workflow_base_dir()),
                 "--runs-root",
                 DEFAULT_WORKFLOW_RUNS_ROOT.as_posix(),
                 "--run-id", run_id,
