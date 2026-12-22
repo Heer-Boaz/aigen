@@ -75,6 +75,7 @@ from aigen.workflow_document_io import save_workflow_document
 from aigen.workflow_graph import (
     ResizeNode,
     ColorTransferNode,
+    AlphaThresholdNode,
     PaletteReductionNode,
     ArtifactType,
     ExtractVideoFramesNode,
@@ -1160,8 +1161,8 @@ def _run_generated_node(
     node = pending.node
     inputs = pending.inputs
     with _node_progress((node.id,), node_progress_sink, staging.parent) as node_progress:
-        if isinstance(node, (ResizeNode, ColorTransferNode, PaletteReductionNode)):
-            from aigen.generation.image_transforms import color_transfer, reduce_palette
+        if isinstance(node, (ResizeNode, ColorTransferNode, AlphaThresholdNode, PaletteReductionNode)):
+            from aigen.generation.image_transforms import apply_alpha_threshold, color_transfer, reduce_palette
             from aigen.image_io import fit_image_canvas, open_image
 
             output = staging / "image.png"
@@ -1178,6 +1179,8 @@ def _run_generated_node(
                             pixels, (node.config.width, node.config.height), node.config.mode,
                             pad_color=None, stretch_resample=Image.Resampling.LANCZOS,
                         )
+                    elif isinstance(node, AlphaThresholdNode):
+                        result = apply_alpha_threshold(pixels, node.config.threshold)
                     else:
                         result = reduce_palette(pixels, node.config.colors)
                     result.save(output)

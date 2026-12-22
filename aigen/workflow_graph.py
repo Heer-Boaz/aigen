@@ -44,6 +44,7 @@ class NodeKind(StrEnum):
     IMAGE_SELECTION = "image-selection"
     RESIZE = "resize"
     COLOR_TRANSFER = "color-transfer"
+    ALPHA_THRESHOLD = "alpha-threshold"
     PALETTE_REDUCTION = "palette-reduction"
     IMAGE_POSTPROCESS = "image-postprocess"
     IMAGE_EXPORT = "image-export"
@@ -83,6 +84,10 @@ class ResizeConfig(WorkflowModel):
 class ColorTransferConfig(WorkflowModel):
     sigma: float = Field(default=5.0, gt=0, allow_inf_nan=False)
     strength: float = Field(default=1.0, ge=0, le=1)
+
+
+class AlphaThresholdConfig(WorkflowModel):
+    threshold: int = Field(default=128, ge=0, le=255)
 
 
 class PaletteReductionConfig(WorkflowModel):
@@ -316,6 +321,11 @@ class ColorTransferNode(WorkflowNodeBase):
     config: ColorTransferConfig = Field(default_factory=ColorTransferConfig)
 
 
+class AlphaThresholdNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.ALPHA_THRESHOLD] = NodeKind.ALPHA_THRESHOLD
+    config: AlphaThresholdConfig = Field(default_factory=AlphaThresholdConfig)
+
+
 class PaletteReductionNode(WorkflowNodeBase):
     kind: Literal[NodeKind.PALETTE_REDUCTION] = NodeKind.PALETTE_REDUCTION
     config: PaletteReductionConfig = Field(default_factory=PaletteReductionConfig)
@@ -444,6 +454,7 @@ WorkflowNode: TypeAlias = Annotated[
     | ImageSelectionNode
     | ResizeNode
     | ColorTransferNode
+    | AlphaThresholdNode
     | PaletteReductionNode
     | ImageExportNode
     | ImagePostprocessNode
@@ -630,6 +641,11 @@ NODE_DEFINITIONS = MappingProxyType(
                 PortDefinition("source", (ArtifactType.IMAGE,), required=True, label="Source"),
                 PortDefinition("target", (ArtifactType.IMAGE,), required=True, label="Target"),
             ),
+            outputs=(_IMAGE_OUTPUT,),
+        ),
+        NodeKind.ALPHA_THRESHOLD: NodeDefinition(
+            kind=NodeKind.ALPHA_THRESHOLD, label="Alpha Threshold",
+            inputs=(PortDefinition("image", (ArtifactType.IMAGE,), required=True, label="Image"),),
             outputs=(_IMAGE_OUTPUT,),
         ),
         NodeKind.PALETTE_REDUCTION: NodeDefinition(

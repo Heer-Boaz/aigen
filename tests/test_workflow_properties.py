@@ -18,7 +18,7 @@ from aigen.workflow_edit_buffer import WorkflowEditBuffer
 from aigen.workflow_graph import (
     AnimeGenI2VNode, CharacterEditConfig, CharacterEditNode, ImageEditConfig, ImageEditNode, ImagePostprocessNode,
     ImageSourceConfig, ImageSourceNode, NodePortRef, PixelArtFixerConfig,
-    ImageExportNode, ImageExportConfig, ResizeNode, ResizeConfig,
+    AlphaThresholdNode, ImageExportNode, ImageExportConfig, ResizeNode, ResizeConfig,
     WorkflowConnection, WorkflowGraph,
 )
 from aigen.workflow_inspector import WorkflowInspector
@@ -117,6 +117,19 @@ class WorkflowPropertyBufferTests(unittest.TestCase):
 
 
 class WorkflowPropertyUITests(unittest.IsolatedAsyncioTestCase):
+    async def test_alpha_threshold_property_round_trip(self):
+        graph = WorkflowGraph(name="Alpha", nodes=(AlphaThresholdNode(id="alpha", title="Alpha Threshold"),))
+        with TemporaryDirectory() as folder:
+            async with open_editor(graph, Path(folder)) as (app, editor, pilot, path):
+                await select_node(app, editor, pilot, "alpha")
+                field = property_widget(editor, PropertyInput, "threshold")
+                self.assertEqual(field.value, "128")
+                field.value = "4"
+                self.assertTrue(await editor.commit_pending_property())
+                await pilot.press("ctrl+s")
+                await pilot.pause()
+                self.assertEqual(load_workflow_document(path).node("alpha").config.threshold, 4)
+
     async def test_directory_f5_uses_document_directory_and_rescans(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)

@@ -34,6 +34,7 @@ from aigen.generation.image_edit import (
 from aigen.workflow_graph import (
     ResizeNode,
     ColorTransferNode,
+    AlphaThresholdNode,
     PaletteReductionNode,
     AnimeGenI2VConfig,
     AnimeGenI2VNode,
@@ -104,6 +105,8 @@ def create_workflow_node(
             return ResizeNode(**common)
         case NodeKind.COLOR_TRANSFER:
             return ColorTransferNode(**common)
+        case NodeKind.ALPHA_THRESHOLD:
+            return AlphaThresholdNode(**common)
         case NodeKind.PALETTE_REDUCTION:
             return PaletteReductionNode(**common)
         case NodeKind.IMAGE_EXPORT:

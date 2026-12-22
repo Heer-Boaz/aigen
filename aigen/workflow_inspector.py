@@ -28,7 +28,7 @@ from aigen.workflow_graph import (
     BindMaskNode, SamSegmentNode, CharacterRefineNode,
     ImageSelectionNode,
     ImagePostprocessNode, ImageSourceNode, ImageExportNode,
-    ColorTransferNode, ResizeNode, PaletteReductionNode,
+    AlphaThresholdNode, ColorTransferNode, ResizeNode, PaletteReductionNode,
     VosrPostprocessConfig,
     WorkflowGraph,
     WorkflowNode,
@@ -389,6 +389,8 @@ def _node_description(node: WorkflowNode) -> str:
         return "Source supplies colors. Target sets detail, dimensions and alpha. Sigma is in target pixels. Strength ranges from 0 to 1."
     if isinstance(node, ResizeNode):
         return "Fit keeps proportions within the bounds. Pad adds transparent margins. Crop fills the canvas and trims the edges. Stretch forces the exact size. Set one dimension to 0 for automatic sizing."
+    if isinstance(node, AlphaThresholdNode):
+        return "Alpha below the threshold (0–255) becomes transparent. At or above it, pixels become opaque. RGB stays unchanged."
     if isinstance(node, PaletteReductionNode):
         return "Limit visible RGB colors to 2–256 per image. Keep the original alpha channel."
     paragraphs: list[str] = []

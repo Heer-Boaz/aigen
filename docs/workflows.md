@@ -314,7 +314,12 @@ Use **+ Node** to insert any of these operations. Each produces an `image` outpu
 | --- | --- | --- |
 | Resize (`resize`) | `image` | `width` and `height` in pixels. Set one to 0 to calculate it from the other. With two dimensions, `fit` (default) keeps the entire image within the bounds, `pad` centers it on a transparent canvas, `crop` fills the canvas and trims the edges, and `stretch` forces the requested dimensions. |
 | Color Transfer (`color-transfer`) | `source` supplies colors, `target` supplies detail, dimensions and alpha | `sigma` is the Gaussian blur radius parameter in target pixels (default 5, positive). `strength` scales the correction from 0 to 1 (default 1). |
+| Alpha Threshold (`alpha-threshold`) | `image` | `threshold` is the minimum opaque alpha (0–255, default 128). Lower values become 0, all others become 255. RGB stays unchanged. |
 | Palette Reduction (`palette-reduction`) | `image` | `colors` limits visible RGB colors per image (2–256, default 32). Alpha stays independent. |
+
+For a hard silhouette, place **Alpha Threshold** after Color Transfer and any
+resizing. A threshold of 1 keeps every nonzero alpha opaque. At 255 only
+fully opaque pixels remain visible. Images without alpha stay opaque.
 
 Resize nodes saved without a mode now use `fit`. Select `stretch` for the previous behavior.
 

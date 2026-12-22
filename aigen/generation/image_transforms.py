@@ -33,6 +33,16 @@ def color_transfer(source: Image.Image, target: Image.Image, *, sigma: float, st
     return result
 
 
+def apply_alpha_threshold(image: Image.Image, threshold: int) -> Image.Image:
+    """Binarize the decoded input's alpha in place, expanding keyed transparency first."""
+    if "transparency" in image.info or image.mode == "PA":
+        image = image.convert("RGBA")
+    alpha = image_alpha(image)
+    if alpha is not None:
+        image.putalpha(alpha.point([0] * threshold + [255] * (256 - threshold)))
+    return image
+
+
 def reduce_palette(image: Image.Image, colors: int) -> Image.Image:
     alpha = image_alpha(image)
     rgb = image if image.mode == "RGB" else image.convert("RGB")

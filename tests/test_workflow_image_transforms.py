@@ -6,11 +6,12 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image
 
-from aigen.generation.image_transforms import color_transfer, reduce_palette
+from aigen.generation.image_transforms import apply_alpha_threshold, color_transfer, reduce_palette
 from aigen.image_io import fit_image_canvas
 from aigen.progress import SILENT_STATUS
 from aigen.workflow_batch import bind_directories
 from aigen.workflow_compilation import compile_workflow_run
+from aigen.workflow_edit_buffer import WorkflowEditBuffer
 from aigen.workflow_execution import execute_workflow
 from aigen.workflow_graph import (
     ImageSourceConfig, ImageSourceNode, ResizeNode, ColorTransferConfig, NodeKind, NodePortRef, ResizeConfig, WorkflowConnection, WorkflowGraph,
@@ -61,6 +62,20 @@ class WorkflowImageTransformTests(unittest.TestCase):
         assert result.getpixel((3, 3)) == (70, 100, 130, 125)
         assert color_transfer(source, target, sigma=1, strength=0) is target
 
+    def test_alpha_threshold_preserves_rgb_and_handles_indexed_transparency(self):
+        image = Image.new("RGBA", (6, 1), (255, 247, 25, 3))
+        image.putalpha(Image.frombytes("L", image.size, bytes([0, 3, 127, 128, 254, 255])))
+        result = apply_alpha_threshold(image, 128)
+        self.assertEqual(result.getpixel((1, 0)), (255, 247, 25, 0))
+        self.assertEqual(result.getpixel((3, 0)), (255, 247, 25, 255))
+        self.assertEqual(result.getchannel("A").tobytes(), bytes([0, 0, 0, 255, 255, 255]))
+        indexed = Image.new("P", (1, 1))
+        indexed.putpalette([10, 20, 30])
+        indexed.info["transparency"] = bytes([3])
+        self.assertEqual(apply_alpha_threshold(indexed, 4).getpixel((0, 0)), (10, 20, 30, 0))
+        opaque = Image.new("RGB", (1, 1))
+        self.assertIs(apply_alpha_threshold(opaque, 255), opaque)
+
     def test_palette_limits_rgb_independent_of_alpha(self):
         pixels = np.arange(256, dtype=np.uint8).reshape(8, 8, 4)
         result = np.asarray(reduce_palette(Image.fromarray(pixels), 4))
@@ -79,7 +94,7 @@ class WorkflowImageTransformTests(unittest.TestCase):
         nodes = [create_workflow_node(kind, node_id=name) for name, kind in (
             ("fixed", NodeKind.IMAGE_SOURCE), ("input", NodeKind.IMAGE_SOURCE),
             ("size", NodeKind.RESIZE), ("transfer", NodeKind.COLOR_TRANSFER),
-            ("palette", NodeKind.PALETTE_REDUCTION),
+            ("alpha", NodeKind.ALPHA_THRESHOLD), ("palette", NodeKind.PALETTE_REDUCTION),
         )]
         nodes[0] = nodes[0].model_copy(update={"config": nodes[0].config.model_copy(update={"path": str(reference)})})
         nodes[2] = nodes[2].model_copy(update={"config": ResizeConfig(width=8, height=6, mode="stretch")})
@@ -89,7 +104,7 @@ class WorkflowImageTransformTests(unittest.TestCase):
             target=NodePortRef(node_id=end, port=port),
         ) for i, (start, end, port) in enumerate((
             ("input", "size", "image"), ("fixed", "transfer", "source"),
-            ("size", "transfer", "target"), ("transfer", "palette", "image"),
+            ("size", "transfer", "target"), ("transfer", "alpha", "image"), ("alpha", "palette", "image"),
         )))
         graph = WorkflowGraph(name="Batch", nodes=tuple(nodes), connections=wires)
         bound, targets = bind_directories(graph, ("transfer",), input_dir=inputs,
@@ -104,6 +119,17 @@ class WorkflowImageTransformTests(unittest.TestCase):
                 assert image.getpixel((0, 0)) == (50, 50, 50, 128)
         with self.assertRaisesRegex(ValueError, "already exists"):
             compile_workflow_run(bound, target_node_ids=targets)
+
+        editor = WorkflowEditBuffer(bound)
+        for threshold, alpha, status in ((128, 255, "completed"), (129, 0, "completed"), (128, 255, "reused")):
+            editor.update_node_config("alpha", "threshold", threshold)
+            workflow = compile_workflow_run(editor.document, target_node_ids=("alpha",))
+            run = execute_workflow(workflow, runs_root=tmp_path / "runs", progress=SILENT_STATUS)
+            self.assertEqual(load_node_result(run.node_manifests["transfer"]).status, "reused")
+            self.assertEqual(load_node_result(run.node_manifests["alpha"]).status, status)
+            for item in run.terminal_outputs["alpha"]["image"].images.values():
+                with Image.open(item.path) as image:
+                    self.assertEqual(image.getpixel((0, 0)), (50, 50, 50, alpha))
 
     def test_indexed_transparency_survives_resize_and_quantization(self):
         image = Image.new("P", (2, 1))

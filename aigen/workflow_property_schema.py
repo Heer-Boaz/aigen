@@ -6,6 +6,7 @@ from aigen.workflow_graph import NodeKind, WorkflowNode
 PRIMARY_FIELDS = {
     NodeKind.RESIZE: ('mode', 'width', 'height'),
     NodeKind.COLOR_TRANSFER: ('sigma', 'strength'),
+    NodeKind.ALPHA_THRESHOLD: ('threshold',),
     NodeKind.PALETTE_REDUCTION: ('colors',),
     NodeKind.IMAGE_SOURCE: ('mode', 'path', 'filter'),
     NodeKind.IMAGE_EXPORT: ('path', 'filename', 'format'),

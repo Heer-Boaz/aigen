@@ -37,6 +37,7 @@ from aigen.workflow_batch import CompiledImageExport, directory_names, plan_expo
 from aigen.workflow_graph import (
     ResizeNode, ResizeConfig,
     ColorTransferNode, ColorTransferConfig,
+    AlphaThresholdNode, AlphaThresholdConfig,
     PaletteReductionNode, PaletteReductionConfig,
     AnimeGenI2VNode,
     AnimeGenI2VConfig,
@@ -232,6 +233,7 @@ CompiledNodeConfig: TypeAlias = (
     | CompiledCharacterRefineConfig
     | ResizeConfig
     | ColorTransferConfig
+    | AlphaThresholdConfig
     | PaletteReductionConfig
     | BindMaskConfig
     | SamSegmentConfig
@@ -389,7 +391,7 @@ def compile_workflow_run(
 
 
 def execution_config_payload(config: CompiledNodeConfig) -> dict[str, object]:
-    if isinstance(config, (BindMaskConfig, SamSegmentConfig, ResizeConfig, ColorTransferConfig, PaletteReductionConfig)):
+    if isinstance(config, (BindMaskConfig, SamSegmentConfig, ResizeConfig, ColorTransferConfig, AlphaThresholdConfig, PaletteReductionConfig)):
         return config.model_dump(mode="json")
     if isinstance(config, CompiledCharacterRefineConfig):
         settings = config.settings
@@ -487,7 +489,7 @@ def _execution_seed(
 
 
 def _compile_node_config(node: WorkflowNode, *, input_ports: Collection[str]) -> CompiledNodeConfig:
-    if isinstance(node, (BindMaskNode, ResizeNode, ColorTransferNode, PaletteReductionNode)):
+    if isinstance(node, (BindMaskNode, ResizeNode, ColorTransferNode, AlphaThresholdNode, PaletteReductionNode)):
         return node.config
     if isinstance(node, SamSegmentNode):
         from aigen.workflow_mask_execution import sam_segmentation_arguments

@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 def workflow_node_provenance(node: WorkflowNode, config: CompiledNodeConfig | None = None) -> NodeExecutionProvenance:
     if isinstance(node, (CharacterEditNode, CharacterRefineNode)):
         return _character_edit_provenance(node, config)
-    if node.kind in (NodeKind.RESIZE, NodeKind.COLOR_TRANSFER, NodeKind.PALETTE_REDUCTION, NodeKind.IMAGE_EXPORT):
+    if node.kind in (NodeKind.RESIZE, NodeKind.COLOR_TRANSFER, NodeKind.ALPHA_THRESHOLD, NodeKind.PALETTE_REDUCTION, NodeKind.IMAGE_EXPORT):
         return _provenance(backend=_component(node.kind.value, "1"))
     if isinstance(node, SamSegmentNode):
         from aigen.keyframe_segmentation import (
