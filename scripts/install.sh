@@ -14,6 +14,7 @@ fixed production models and local LoRA trainer, and runs the final install check
 Environment:
   PYTHON=/path/to/python3.12         Python used to create .venv
   AIGEN_LIGHTX2V_PYTHON=/path/to/python3.12
+  AIGEN_LIGHTX2V_ROOT=/path/to/runtime  Defaults to ./runtime/lightx2v
   AIGEN_MODELS_ROOT=/path/to/models  Defaults to ./aigen/models
   NUNCHAKU_WHEEL_URL=https://...     Override the pinned Nunchaku wheel
 EOF

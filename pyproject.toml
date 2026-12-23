@@ -12,6 +12,7 @@ license = { text = "Proprietary" }
 authors = [{ name = "Boaz" }]
 dependencies = [
   "av>=18,<19",
+  "filelock>=3",
   "huggingface_hub>=0.26",
   "numpy>=2",
   "Pillow>=10",

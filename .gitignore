@@ -4,6 +4,7 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 .venv/
+/runtime/
 .venv-pixal3d/
 .venv-pixal3d-cu128-failed/
 dist/
@@ -16,14 +17,15 @@ build/
 *.onnx
 *.gguf
 *:Zone.Identifier
-aigen/models/
+aigen/models/*
+!aigen/models/*.py
 catalogs/
 plans/
 runs/
 # runs/ is output, except the curated evidence sheets the docs cite.
-!/runs/
+/runs/
 /runs/*
-!/runs/evidence/
+/runs/evidence/
 loras/
 tools/diffusers/
 model_sources/Pixal3D/

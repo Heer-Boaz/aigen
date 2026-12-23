@@ -44,20 +44,34 @@ an explicit list instead, one line per character (see
    **6.2 heads**: chin at y≈600 of a 3718 px figure, read off a 10 px ruler.
    Everything else in this table was eyeballed against
    `runs/evidence/16-headcount-ruler.png`, and that sheet under-read the one
-   figure since checked by 0.4 (it said 5.8). Treat the corrected column as a
-   working estimate, not a measurement.
+   figure since checked (it said 5.8). Treat the corrected column as a working
+   estimate, not a measurement.
 
-   | subject | as read on sheet 16 | corrected (+0.4) |
+   The correction is **not a constant +0.4**. Head count is figure height
+   divided by chin depth, so it is a reciprocal: a reading error is constant in
+   *pixels* — you misjudge a soft chin edge by so many pixels — and that same
+   error is worth more head counts the taller the figure. On the 620 px strip
+   the 5.8→6.2 gap is δ ≈ 6.9 px, and `1/(1/read − δ/620)` gives:
+
+   | subject | as read on sheet 16 | corrected (δ = 6.9 px) |
    | --- | --- | --- |
-   | young child | 4.5–5 | 4.9–5.4 |
-   | older child | 5–5.5 | 5.4–5.9 |
+   | young child | 4.5–5 | 4.7–5.3 |
+   | older child | 5–5.5 | 5.3–5.9 |
    | young woman (Jillian) | 5.8 | **6.2, measured** |
-   | adult man | 6.3–6.5 | 6.7–6.9 |
-   | tall man | 6.8–7 | 7.2–7.4 |
+   | adult man | 6.3–6.5 | 6.8–7.0 |
+   | tall man | 6.8–7 | 7.4–7.6 |
 
-   The +0.4 assumes one constant reading bias across the sheet, which is
-   plausible but untested. Re-measure each character once the images are on
-   disk in `incoming/`; the batch they came from lives only in chat history.
+   This still assumes one constant pixel bias across the sheet, which is
+   plausible but untested — it is calibrated on the single row that has been
+   measured. Re-measure each character once the images are on disk in
+   `incoming/`; the batch they came from lives only in chat history.
+
+   **When re-measuring, record chin depth as a fraction of figure height, not
+   as a head count.** The fraction is what you actually observe, errors in it
+   are additive and comparable between characters, and you convert to heads
+   only for display. Doing it the other way round — comparing hypersensitive
+   reciprocals read by eye off different sheets — is what produced the
+   5.8/6.5/6.2 confusion in the first place.
 
 3. **No borrowed identity** — reject anything wearing Jillian's outfit (brown
    leather jacket + blue bow + brown skirt + blue socks) on another face.

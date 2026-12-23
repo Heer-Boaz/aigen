@@ -2,6 +2,18 @@
 
 Run from the repository root. The application and LightX2V deliberately use separate Python environments.
 
+Model download/publication and hardlink maintenance regressions:
+
+```bash
+PYTHONPATH=tests .venv/bin/python -m unittest test_model_storage test_model_artifact_identity -v
+```
+
+These use small local files and replace Hub transfers. They cover shared-weight
+updates, transfer failures, checksum rejection, atomic source replacement,
+cross-repository reuse, Git blob identity, filters, inode accounting and unchanged
+repeat calls without hashing or downloading. Model provenance must remain the
+same after consolidation. They load no neural models.
+
 Application tests (including real Textual → CLI → Pixel Art Fixer → cache execution, video assembly, character audit/publication and process cancellation):
 
 ```bash
@@ -24,11 +36,11 @@ PYTHONPATH=tests .venv/bin/python -m unittest \
 Qwen reference and native masked-sampling tests (9 tests, in the installed LightX2V runtime):
 
 ```bash
-PYTHONPATH=/home/boaz/aigen:/home/boaz/.cache/aigen-lightx2v/LightX2V \
-  /home/boaz/.cache/aigen-lightx2v/venv/bin/python -m unittest \
+PYTHONPATH="$PWD:$PWD/runtime/lightx2v/LightX2V" \
+  runtime/lightx2v/venv/bin/python -m unittest \
   discover -s tests -p test_qwen_reference_resolution.py -v
-PYTHONPATH=/home/boaz/aigen:/home/boaz/.cache/aigen-lightx2v/LightX2V \
-  /home/boaz/.cache/aigen-lightx2v/venv/bin/python -m unittest \
+PYTHONPATH="$PWD:$PWD/runtime/lightx2v/LightX2V" \
+  runtime/lightx2v/venv/bin/python -m unittest \
   discover -s tests -p test_qwen_masked_sampling.py -v
 ```
 

@@ -5,7 +5,6 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
 [[ -x "$venv_python" ]] || die "venv is missing; run scripts/setup_venv.sh first"
 
-lightx2v_root="${AIGEN_LIGHTX2V_ROOT:-$HOME/.cache/aigen-lightx2v}"
 lightx2v_python="$lightx2v_root/venv/bin/python"
 models_root="${AIGEN_MODELS_ROOT:-$repo_root/aigen/models}"
 

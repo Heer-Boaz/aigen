@@ -329,7 +329,7 @@ def lightx2v_profile_json(profile: QwenImageEditLightX2VProfile) -> dict[str, An
 
 def lightx2v_runtime_root() -> Path:
     configured = os.environ.get("AIGEN_LIGHTX2V_ROOT")
-    return Path(configured).expanduser().resolve() if configured else Path.home() / ".cache/aigen-lightx2v"
+    return Path(configured).expanduser().resolve() if configured else PROJECT_ROOT / "runtime" / "lightx2v"
 
 
 def _read_worker_response(path: Path) -> dict[str, Any]:

@@ -47,9 +47,14 @@ anime postprocessing and validation checks.
 scripts/check_system.sh
 scripts/setup_venv.sh
 scripts/install_nunchaku.sh
+scripts/install_lightx2v.sh
 scripts/download_models.sh
 scripts/check_install.sh
 ```
+
+The LightX2V checkout and its Python environment live in `runtime/lightx2v/`
+under the repository root. Set `AIGEN_LIGHTX2V_ROOT` to override this location
+for installation, checks and image editing.
 
 The model manifests used by the installer are:
 
@@ -83,6 +88,29 @@ To inspect a model download manifest manually:
 ```
 
 Remove `--dry-run` after accepting required model licenses.
+
+Downloads resolve one repository revision, reuse verified local weights, and
+stage changed files before atomically replacing their published paths. Identical
+weights share storage through hardlinks. The small identity index lives in
+`aigen/models/.storage-index.json`, outside the disposable user cache; deleting
+the index only causes files to be hashed again. No model-loading scan is added.
+Update managed weights through this downloader or with temporary files followed
+by atomic replacement: writing directly into a hardlinked file changes every alias.
+
+To consolidate downloaded weights and atomically saved pix2pix checkpoints without changing their paths:
+
+```bash
+.venv/bin/python -m aigen.cli models deduplicate \
+  --models-root aigen/models --paths aigen/models runs/pix2pix --dry-run
+```
+
+Remove `--dry-run` to apply the plan. Only weight files of at least 100 MiB are
+scanned by default (`--min-size-mib` changes the threshold). Complete SHA-256
+hashes confirm sampled candidates; already shared inodes are counted once.
+Publication and maintenance share a storage lock. Run maintenance while training
+is stopped, so external checkpoint writers cannot replace files during the scan.
+External LoRA trainers currently save directly into their output files; keep
+their outputs separate until those writers support atomic replacement.
 
 ## Experimental HunyuanVideo-1.5 I2V
 

@@ -5,6 +5,7 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd -- "$script_dir/.." && pwd)"
 venv_dir="$repo_root/.venv"
 venv_python="$venv_dir/bin/python"
+lightx2v_root="${AIGEN_LIGHTX2V_ROOT:-$repo_root/runtime/lightx2v}"
 
 log() {
   printf '[aigen] %s\n' "$*"
