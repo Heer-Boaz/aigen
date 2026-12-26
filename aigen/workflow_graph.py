@@ -57,6 +57,16 @@ class NodeKind(StrEnum):
     PACK_SPRITE_SHEET = "pack-sprite-sheet"
     INSPECT_FRAMES = "inspect-frames"
     COMPARE_FRAMES = "compare-frames"
+    SCALE_FRAMES = "scale-frames"
+    NUDGE_FRAMES = "nudge-frames"
+    MATCH_FRAME_COLORS = "match-frame-colors"
+    MAKE_PALETTE = "make-palette"
+    APPLY_PALETTE = "apply-palette"
+    OVERLAY_PART = "overlay-part"
+    TRIM_FRAMES = "trim-frames"
+    PICK_FRAMES = "pick-frames"
+    TIME_FRAMES = "time-frames"
+    EXPORT_FRAMES = "export-frames"
     FRAME_POSTPROCESS = "frame-postprocess"
     VIDEO_SOURCE = "video-source"
     AUDIO_SOURCE = "audio-source"
@@ -110,6 +120,7 @@ class ImageExportConfig(WorkflowModel):
     path: str = ""
     filename: str = "{original_name}"
     format: Literal["original", "png", "webp", "jpeg"] = "original"
+    replace: bool = False
 
 
 class VideoSourceConfig(WorkflowModel):
@@ -366,9 +377,62 @@ class CompareFramesConfig(WorkflowModel):
     tolerance: int = Field(default=0, ge=0, le=254)
 
 
+class ScaleFramesConfig(WorkflowModel):
+    factor: float = Field(default=0.25, gt=0, allow_inf_nan=False)
+    sharpen: int = Field(default=60, ge=0)
+    threshold: int = Field(default=128, ge=1, le=255)
+    mirror: bool = False
+
+
+class NudgeFramesConfig(WorkflowModel):
+    offsets: str = ""
+
+
+class MatchFrameColorsConfig(WorkflowModel):
+    strength: float = Field(default=0.5, ge=0, le=1)
+    measure: int = Field(default=1, gt=0)
+
+
+class MakePaletteConfig(WorkflowModel):
+    colors: int = Field(default=255, ge=1, le=255)
+    bits: int = Field(default=8, ge=1, le=8)
+
+
+class ApplyPaletteConfig(WorkflowModel):
+    pass
+
+
+class OverlayPartConfig(WorkflowModel):
+    placements: str = ""
+    factor: float = Field(default=0.25, gt=0, allow_inf_nan=False)
+    sharpen: int = Field(default=60, ge=0)
+
+
+class TrimFramesConfig(WorkflowModel):
+    pivot: Literal["bottom", "center"] = "bottom"
+
+
+class PickFramesConfig(WorkflowModel):
+    frames: str = "1"
+
+
+class TimeFramesConfig(WorkflowModel):
+    fps: int = Field(default=60, gt=0)
+    holds: str = "4"
+    repeat: int = Field(default=1, gt=0)
+
+
+class ExportFramesConfig(WorkflowModel):
+    path: str = ""
+    filename: str = "{number}"
+    replace: bool = False
+
+
 AnimationConfig: TypeAlias = (
     ImagesToFramesConfig | SplitSpriteSheetConfig | FitFramesConfig
     | PackSpriteSheetConfig | InspectFramesConfig | CompareFramesConfig
+    | ScaleFramesConfig | NudgeFramesConfig | MatchFrameColorsConfig | MakePaletteConfig
+    | ApplyPaletteConfig | OverlayPartConfig | TrimFramesConfig | PickFramesConfig | TimeFramesConfig | ExportFramesConfig
 )
 
 
@@ -536,9 +600,62 @@ class CompareFramesNode(WorkflowNodeBase):
     config: CompareFramesConfig = Field(default_factory=CompareFramesConfig)
 
 
+class ScaleFramesNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.SCALE_FRAMES] = NodeKind.SCALE_FRAMES
+    config: ScaleFramesConfig = Field(default_factory=ScaleFramesConfig)
+
+
+class NudgeFramesNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.NUDGE_FRAMES] = NodeKind.NUDGE_FRAMES
+    config: NudgeFramesConfig = Field(default_factory=NudgeFramesConfig)
+
+
+class MatchFrameColorsNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.MATCH_FRAME_COLORS] = NodeKind.MATCH_FRAME_COLORS
+    config: MatchFrameColorsConfig = Field(default_factory=MatchFrameColorsConfig)
+
+
+class MakePaletteNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.MAKE_PALETTE] = NodeKind.MAKE_PALETTE
+    config: MakePaletteConfig = Field(default_factory=MakePaletteConfig)
+
+
+class ApplyPaletteNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.APPLY_PALETTE] = NodeKind.APPLY_PALETTE
+    config: ApplyPaletteConfig = Field(default_factory=ApplyPaletteConfig)
+
+
+class OverlayPartNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.OVERLAY_PART] = NodeKind.OVERLAY_PART
+    config: OverlayPartConfig = Field(default_factory=OverlayPartConfig)
+
+
+class TrimFramesNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.TRIM_FRAMES] = NodeKind.TRIM_FRAMES
+    config: TrimFramesConfig = Field(default_factory=TrimFramesConfig)
+
+
+class PickFramesNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.PICK_FRAMES] = NodeKind.PICK_FRAMES
+    config: PickFramesConfig = Field(default_factory=PickFramesConfig)
+
+
+class TimeFramesNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.TIME_FRAMES] = NodeKind.TIME_FRAMES
+    config: TimeFramesConfig = Field(default_factory=TimeFramesConfig)
+
+
+class ExportFramesNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.EXPORT_FRAMES] = NodeKind.EXPORT_FRAMES
+    config: ExportFramesConfig = Field(default_factory=ExportFramesConfig)
+
+
 AnimationNode: TypeAlias = (
     ImagesToFramesNode | SplitSpriteSheetNode | FitFramesNode
     | PackSpriteSheetNode | InspectFramesNode | CompareFramesNode
+    | ScaleFramesNode | NudgeFramesNode | MatchFrameColorsNode | MakePaletteNode
+    | ApplyPaletteNode | OverlayPartNode | TrimFramesNode | PickFramesNode | TimeFramesNode
+    | ExportFramesNode
 )
 
 
@@ -548,7 +665,10 @@ class FramePostprocessNode(WorkflowNodeBase):
 
 
 # Pixel transforms reuse cached frame files with the current input timing and audio.
-FramePixelTransform: TypeAlias = FramePostprocessNode | FitFramesNode
+FramePixelTransform: TypeAlias = (
+    FramePostprocessNode | FitFramesNode | ScaleFramesNode | NudgeFramesNode
+    | MatchFrameColorsNode | OverlayPartNode | TrimFramesNode | ApplyPaletteNode
+)
 
 
 WorkflowNode: TypeAlias = Annotated[
@@ -849,6 +969,51 @@ NODE_DEFINITIONS = MappingProxyType(
             inputs=(_FRAMES_INPUT, PortDefinition("reference", (ArtifactType.IMAGE_SEQUENCE, ArtifactType.IMAGE),
                                                  label="Reference")),
             outputs=(_IMAGE_OUTPUT,),
+        ),
+        NodeKind.SCALE_FRAMES: NodeDefinition(
+            kind=NodeKind.SCALE_FRAMES, label="Scale frames",
+            inputs=(_FRAMES_INPUT,), outputs=(_SEQUENCE_OUTPUT,),
+        ),
+        NodeKind.NUDGE_FRAMES: NodeDefinition(
+            kind=NodeKind.NUDGE_FRAMES, label="Nudge frames",
+            inputs=(_FRAMES_INPUT,), outputs=(_SEQUENCE_OUTPUT,),
+        ),
+        NodeKind.MATCH_FRAME_COLORS: NodeDefinition(
+            kind=NodeKind.MATCH_FRAME_COLORS, label="Match frame colors",
+            inputs=(_FRAMES_INPUT, PortDefinition("reference", (ArtifactType.IMAGE,), required=True, label="Reference")),
+            outputs=(_SEQUENCE_OUTPUT,),
+        ),
+        NodeKind.MAKE_PALETTE: NodeDefinition(
+            kind=NodeKind.MAKE_PALETTE, label="Make palette",
+            inputs=(PortDefinition("images", (ArtifactType.IMAGE_SEQUENCE, ArtifactType.IMAGE),
+                                   required=True, multiple=True, label="Images"),),
+            outputs=(_IMAGE_OUTPUT,),
+        ),
+        NodeKind.APPLY_PALETTE: NodeDefinition(
+            kind=NodeKind.APPLY_PALETTE, label="Apply palette",
+            inputs=(_FRAMES_INPUT, PortDefinition("palette", (ArtifactType.IMAGE,), required=True, label="Palette")),
+            outputs=(_SEQUENCE_OUTPUT,),
+        ),
+        NodeKind.OVERLAY_PART: NodeDefinition(
+            kind=NodeKind.OVERLAY_PART, label="Overlay part",
+            inputs=(_FRAMES_INPUT, PortDefinition("part", (ArtifactType.IMAGE,), required=True, label="Part")),
+            outputs=(_SEQUENCE_OUTPUT,),
+        ),
+        NodeKind.TRIM_FRAMES: NodeDefinition(
+            kind=NodeKind.TRIM_FRAMES, label="Trim frames",
+            inputs=(_FRAMES_INPUT,), outputs=(_SEQUENCE_OUTPUT,),
+        ),
+        NodeKind.PICK_FRAMES: NodeDefinition(
+            kind=NodeKind.PICK_FRAMES, label="Pick frames",
+            inputs=(_FRAMES_INPUT,), outputs=(_SEQUENCE_OUTPUT,),
+        ),
+        NodeKind.TIME_FRAMES: NodeDefinition(
+            kind=NodeKind.TIME_FRAMES, label="Time frames",
+            inputs=(_FRAMES_INPUT,), outputs=(_SEQUENCE_OUTPUT,),
+        ),
+        NodeKind.EXPORT_FRAMES: NodeDefinition(
+            kind=NodeKind.EXPORT_FRAMES, label="Export frames",
+            inputs=(_FRAMES_INPUT,), outputs=(_SEQUENCE_OUTPUT,),
         ),
         NodeKind.FRAME_POSTPROCESS: NodeDefinition(
             kind=NodeKind.FRAME_POSTPROCESS,

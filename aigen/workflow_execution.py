@@ -42,6 +42,7 @@ from aigen.progress import (
 )
 from aigen.system_telemetry import SystemTelemetrySampler
 from aigen.workflow_batch import CompiledImageExport, export_images
+from aigen.workflow_frame_finishing import FRAME_FINISHING_NODES, CompiledFrameExport, export_frames, finish_frames
 from aigen.workflow_compilation import (
     CompiledImageEditConfig,
     CompiledCharacterEditConfig,
@@ -78,7 +79,7 @@ from aigen.workflow_graph import (
     AlphaThresholdNode,
     PaletteReductionNode,
     ArtifactType,
-    ExtractVideoFramesNode,
+    ExtractVideoFramesNode, ExportFramesNode,
     FramePostprocessNode,
     AnimationNode, FramePixelTransform, CompareFramesNode, InspectFramesNode, PackSpriteSheetNode,
     ImageEditNode,
@@ -277,6 +278,11 @@ def execute_workflow(
                         exported = export_images(cast(CompiledImageExport, compiled_node.config), value)
                         source_outputs = {"image": _image_batch(exported) if compiled_node.batch_source
                                           else next(iter(exported.values()))}
+                    elif isinstance(node, ExportFramesNode):
+                        frames = one_artifact(inputs, "images", ImageSequenceArtifact)
+                        _emit(event_sink, node_id=node.id, node_kind=node.kind, status="running")
+                        export_frames(cast(CompiledFrameExport, compiled_node.config), frames)
+                        source_outputs = {"images": frames}
                     elif isinstance(node, ImageCollectionNode):
                         candidates = tuple(
                             load_node_result(node_manifests[wire.source.node_id]).candidate(
@@ -1166,6 +1172,8 @@ def _run_generated_node(
     node = pending.node
     inputs = pending.inputs
     with _node_progress((node.id,), node_progress_sink, staging.parent) as node_progress:
+        if isinstance(node, FRAME_FINISHING_NODES):
+            return finish_frames(node, inputs, staging)
         if isinstance(node, AnimationNode):
             from aigen.workflow_animation_execution import execute_animation_node
 

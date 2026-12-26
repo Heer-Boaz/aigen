@@ -34,6 +34,7 @@ from aigen.generation.image_edit import (
 from aigen.manifest_io import ManifestIOError
 from aigen.runtime_profiles import PROJECT_ROOT, resolve_project_path
 from aigen.workflow_batch import CompiledImageExport, directory_names, plan_export
+from aigen.workflow_frame_finishing import CompiledFrameExport, check_frame_table, plan_frame_export
 from aigen.workflow_graph import (
     ResizeNode, ResizeConfig,
     ColorTransferNode, ColorTransferConfig,
@@ -43,7 +44,7 @@ from aigen.workflow_graph import (
     AnimeGenI2VConfig,
     ExtractVideoFramesConfig,
     ExtractVideoFramesNode,
-    AnimationConfig, AnimationNode, ImagesToFramesNode, CompareFramesNode,
+    AnimationConfig, AnimationNode, ImagesToFramesNode, CompareFramesNode, MakePaletteNode, ExportFramesNode,
     FramePostprocessNode,
     IllustrationUpscaleConfig,
     ImageEditConfig,
@@ -228,6 +229,7 @@ CompiledPostprocessConfig: TypeAlias = (
 CompiledNodeConfig: TypeAlias = (
     CompiledImageSourceConfig
     | CompiledImageExport
+    | CompiledFrameExport
     | CompiledReferencePackConfig
     | CompiledLoraSourceConfig
     | CompiledImageEditConfig
@@ -329,8 +331,8 @@ def compile_workflow(
                 if "scene" in node_incoming or ("pose" in node_incoming and node.config.pose_mode == "keypoint"):
                     raise ValueError(f"node {node.id}: structural depth/edge/keypoint controls require the explicit Qwen character route")
         parents = [compiled_nodes[wire.source.node_id] for wires in node_incoming.values() for wire in wires]
-        # Images to frames consumes each entire input in order, even across directories.
-        batches = set() if isinstance(node, ImagesToFramesNode) else {
+        # These consume each entire input in order, even across directories.
+        batches = set() if isinstance(node, (ImagesToFramesNode, MakePaletteNode)) else {
             parent.batch_source for parent in parents if parent.batch_source is not None
         }
         if len(batches) > 1:
@@ -351,6 +353,8 @@ def compile_workflow(
         if isinstance(node, ImageExportNode):
             config = plan_export(node.config, names or (f"{node.id}.png",), base_dir, reserved)
             names = config.filenames
+        elif isinstance(node, ExportFramesNode):
+            config = plan_frame_export(node.config, base_dir)
         elif isinstance(node, ImageSourceNode) and node.config.mode == "directory":
             if not node.config.path.strip():
                 raise ValueError(f"source directory is required for node {node.id}")
@@ -427,8 +431,10 @@ def execution_config_payload(config: CompiledNodeConfig) -> dict[str, object]:
             "output_port": config.reference.output_port,
             "artifact_identity": config.reference.artifact_identity,
         }
+    if isinstance(config, CompiledFrameExport):
+        return {"directory": str(config.directory), "filename": config.filename, "replace": config.replace}
     if isinstance(config, CompiledImageExport):
-        return {"directory": str(config.directory), "filenames": config.filenames}
+        return {"directory": str(config.directory), "filenames": config.filenames, "replace": config.replace}
     if isinstance(config, CompiledImageSourceConfig):
         if config.filenames:
             return {"path": str(config.path), "filenames": config.filenames}
@@ -501,6 +507,7 @@ def _execution_seed(
 
 def _compile_node_config(node: WorkflowNode, *, input_ports: Collection[str]) -> CompiledNodeConfig:
     if isinstance(node, AnimationNode):
+        check_frame_table(node)
         return node.config
     if isinstance(node, (BindMaskNode, ResizeNode, ColorTransferNode, AlphaThresholdNode, PaletteReductionNode)):
         return node.config

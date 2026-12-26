@@ -100,3 +100,78 @@ Open **Results → Details** for the measurements. The node's `result.json`
 contains them under `details.measured_outputs.image.report`. Frames are
 numbered from 1. Coordinates start at 0 and the right and bottom bounds
 are exclusive. Changing `tile_size` only changes the report layout.
+
+## Finish animation frames for a game
+
+These nodes take a frame sequence, for instance from **Split sprite sheet** or
+**Images to frames**, and keep its timing.
+
+| Node | Controls |
+| --- | --- |
+| Scale frames (`scale-frames`) | One `factor` for all frames, averaged over whole areas. `sharpen` is a percentage, 0 for none. Alpha from `threshold` up becomes opaque, the rest transparent. `mirror` swaps left and right. A whole factor above 1 with `sharpen` 0 enlarges pixels. |
+| Nudge frames (`nudge-frames`) | `offsets`: a line `number x y` per frame, in pixels to the right and down. Frames grow as with **Overlay part**. |
+| Match frame colors (`match-frame-colors`) | Brings each channel to the distribution of the `reference` image, by `strength`. Measured on the frame `measure` and the same for all. |
+| Overlay part (`overlay-part`) | Puts the image `part` on frames. `placements`: a line `number x y [angle] [behind] [mirror] [over x y radius]` per frame. The middle of the part comes `x` right of the middle of the bottom edge and `y` above it. It turns counterclockwise at full size, then `factor` and `sharpen` apply. `over` keeps a circle of the figure in front of the part, such as a fist; four numbers are a box, `left top right bottom`. When a part sticks out, all frames grow equally at the sides and the top; the bottom edge is the floor and cuts off what comes below. |
+| Trim frames (`trim-frames`) | Cuts each frame close to its figure, with the `pivot` still in the middle. |
+| Make palette (`make-palette`) | One palette of at most `colors` for all connected frames and images. `bits` is what the machine has per channel. The output is a picture of the colors. |
+| Apply palette (`apply-palette`) | Writes indexed PNG frames with the colors of the `palette` picture. Index 0 is transparent. |
+| Pick frames (`pick-frames`) | `frames`: the chosen frames in their order, such as `1-4 8 1` or `4-1`. They keep the time that they stay. |
+| Time frames (`time-frames`) | `holds`: the ticks that each frame stays at `fps`, one number or one per frame. `repeat` plays the sequence more often. |
+| Export frames (`export-frames`) | Writes a file per frame. `{number}` counts from 1. The directory is relative to the workflow file. Existing files are protected, unless `replace` is on. |
+
+Frame numbers count from 1. The heads on two sheets are seldom equally large:
+give each sheet its own **Scale frames** factor, and compare a frame of both.
+Align frames before scaling: with **Fit frames**, width and height 0 keep the size.
+
+`assets/workflows/` holds examples. They read art from a checkout of
+`gamecart-2023` beside this one.
+
+- `sprite-sheets-to-game.json`: two sheets to trimmed, indexed frames with one palette.
+- `sprite-animation-check.json`: the animation as an enlarged video, with an inspection and a comparison sheet.
+- `sprite-loose-part.json`: a staff in the hand of a figure that is drawn without it.
+
+## Quick work from the command line
+
+```bash
+.venv/bin/aigen workflow nodes                          # every kind with its inputs and outputs
+.venv/bin/aigen workflow nodes overlay-part fit-frames  # what they do, and their settings
+.venv/bin/aigen workflow run --input walk.json --save scale=/tmp/walk.png
+.venv/bin/aigen workflow run --input walk.json --set scale.factor=0.3 --save scale=/tmp/smaller.png
+.venv/bin/aigen workflow run --input walk.json --save inspect=/tmp/report.png --save inspect=/tmp/report.json
+```
+
+`--save NODE[.OUTPUT]=PATH` runs what that result needs and writes it under
+that name, over an earlier file. Frames go to a directory as `1.png`,
+`2.png` and so on. With an image file name they come together in one
+overview: on a plain color, enlarged when they are small, with their numbers.
+A `.json` path takes the measurements, such as the report of **Inspect
+frames**. `--set NODE.FIELD=VALUE` changes a setting for this run only. Paths
+of `--save` are relative to the working directory.
+
+## Write a workflow as a script
+
+For many sheets, or placements that you calculate, a script is shorter than
+the canvas. It makes the same documents, laid out for the editor.
+
+```python
+from aigen.workflow_script import Flow
+
+flow = Flow("Walk and jump")
+moves = {}
+for move, factor in {"walk": 0.32, "jump": 0.37}.items():
+    sheet = flow.add("image-source", path=f"/art/{move}.png")
+    cells = flow.add("split-sprite-sheet", image=sheet, columns=4, rows=4, mode="components")
+    moves[move] = flow.add("scale-frames", move, images=cells, factor=factor)
+palette = flow.add("make-palette", images=list(moves.values()), bits=5)
+done = {move: flow.add("apply-palette", images=frames, palette=palette) for move, frames in moves.items()}
+
+flow.run(save={done["walk"]: "/tmp/walk.png", done["jump"]: "/tmp/jump.png"})
+flow.save("moves.json")
+```
+
+`add(kind, id, ...)` returns the step. Values named after an input connect
+steps, and a list connects several. The other values are settings. A node
+with more outputs gives them by name: `sam["cutout"]`. One step can feed
+several others, for two versions beside each other. `run` takes steps as
+targets, or runs what `save` needs, or everything. Steps that did not change
+come from the cache, also in the next run of the script.

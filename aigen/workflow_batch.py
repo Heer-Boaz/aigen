@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
+import re
 from uuid import uuid4
 
 from PIL import Image
@@ -55,9 +56,16 @@ def bind_directories(
     return WorkflowGraph(workflow_id=graph.workflow_id, name=graph.name, nodes=tuple(nodes), connections=wires), targets
 
 
+def _numeric_order(name: str) -> tuple[list[str | tuple[int, str]], str]:
+    """Frame 2 comes before frame 10."""
+    parts = re.split(r"([0-9]+)", name)
+    parts[1::2] = [(int(digits), digits) for digits in parts[1::2]]
+    return parts, name
+
+
 def directory_names(directory: Path, pattern: str) -> tuple[str, ...]:
-    names = tuple(sorted(p.name for p in directory.iterdir() if p.suffix.lower() in IMAGE_EXTENSIONS
-                         and fnmatchcase(p.name, pattern) and p.is_file()))
+    names = tuple(sorted((p.name for p in directory.iterdir() if p.suffix.lower() in IMAGE_EXTENSIONS
+                          and fnmatchcase(p.name, pattern) and p.is_file()), key=_numeric_order))
     if not names:
         raise ValueError(f"No supported images matching {pattern!r} in {directory}")
     return names
@@ -67,6 +75,7 @@ def directory_names(directory: Path, pattern: str) -> tuple[str, ...]:
 class CompiledImageExport:
     directory: Path
     filenames: tuple[str, ...]
+    replace: bool
 
 
 def plan_export(config: ImageExportConfig, names: tuple[str, ...], base: Path,
@@ -90,19 +99,19 @@ def plan_export(config: ImageExportConfig, names: tuple[str, ...], base: Path,
         destination = directory / name
         if destination in reserved:
             raise ValueError(f"Duplicate export filename: {destination}")
-        if destination.exists() or destination.is_symlink():
+        if not config.replace and (destination.exists() or destination.is_symlink()):
             raise ValueError(f"Output already exists: {destination}")
         reserved.add(destination)
         filenames.append(name)
-    return CompiledImageExport(directory, tuple(filenames))
+    return CompiledImageExport(directory, tuple(filenames), config.replace)
 
 
-def _export(image: ImageArtifact, destination: Path) -> ImageArtifact:
+def _export(image: ImageArtifact, destination: Path, replace: bool) -> ImageArtifact:
     path = Path(image.path)
     suffix = destination.suffix.lower()
     if path.suffix.lower() == suffix:
         checksum = image.content_sha256 or image.identity
-        export_artifact(path, destination, expected_sha256=checksum)
+        export_artifact(path, destination, expected_sha256=checksum, replace=replace)
     else:
         with open_image(path) as pixels:
             if suffix in (".bmp", ".jpg", ".jpeg"):
@@ -112,7 +121,7 @@ def _export(image: ImageArtifact, destination: Path) -> ImageArtifact:
                 if pixels.mode != "RGB":
                     pixels = pixels.convert("RGB")
             options = {"lossless": True} if suffix == ".webp" else {}
-            with atomic_export(destination) as dst:
+            with atomic_export(destination, replace=replace) as dst:
                 pixels.save(dst, format=Image.registered_extensions()[suffix], **options)
         checksum = sha256_file(destination)
     return ImageArtifact(path=str(destination), identity=checksum, content_sha256=checksum)
@@ -120,5 +129,5 @@ def _export(image: ImageArtifact, destination: Path) -> ImageArtifact:
 
 def export_images(config: CompiledImageExport, value: ImageArtifact | ImageBatchArtifact) -> dict[str, ImageArtifact]:
     images = value.images.values() if isinstance(value, ImageBatchArtifact) else (value,)
-    return {name: _export(image, config.directory / name)
+    return {name: _export(image, config.directory / name, config.replace)
             for name, image in zip(config.filenames, images, strict=True)}

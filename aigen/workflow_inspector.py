@@ -24,6 +24,8 @@ from aigen.workflow_graph import (
     FramePostprocessNode,
     ImagesToFramesNode, SplitSpriteSheetNode, FitFramesNode,
     PackSpriteSheetNode, InspectFramesNode, CompareFramesNode,
+    ScaleFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
+    ApplyPaletteNode, OverlayPartNode, TrimFramesNode, PickFramesNode, TimeFramesNode, ExportFramesNode,
     ImageEditNode,
     LoraSourceNode,
     CharacterEditNode,
@@ -147,8 +149,8 @@ class WorkflowInspector(VerticalScroll):
         rows = {
             name: PropertyRow(node_id=node.id, field_name=name, label=_field_label(name),
                               value=getattr(node.config, name), annotation=type(node.config).model_fields[name].annotation,
-                              multiline=name in {"prompt", "negative_prompt"}, visible=name in visible,
-                              browse=name == "path", options=_node_property_options(node, name),
+                              multiline=name in {"prompt", "negative_prompt", "offsets", "placements"}, visible=name in visible,
+                              browse=name == "path", options=node_property_options(node, name),
                               placeholder=_field_placeholder(node, name))
             for name in fields
         }
@@ -156,7 +158,7 @@ class WorkflowInspector(VerticalScroll):
         with Collapsible(title="Advanced", collapsed=True, id="workflow-advanced"):
             yield PropertyRow(node_id=node.id, field_name="title", label="Title", value=node.title, annotation=str)
             yield from (rows[name] for name in fields if name not in primary)
-        text = _node_description(node)
+        text = node_description(node)
         with Collapsible(title="Node details", collapsed=not isinstance(node, ImageSelectionNode), id="workflow-node-help") as help_group:
             help_group.display = bool(text)
             yield Static(text, id="workflow-node-description", markup=False)
@@ -241,7 +243,7 @@ class WorkflowInspector(VerticalScroll):
             else:
                 row.show_value(
                     getattr(node.config, row.field_name),
-                    options=_node_property_options(node, row.field_name),
+                    options=node_property_options(node, row.field_name),
                 )
                 row.display = row.field_name in visible_fields
                 if isinstance(row.editor, PropertyInput):
@@ -249,7 +251,7 @@ class WorkflowInspector(VerticalScroll):
         if node is not None:
             self.query_one("#workflow-node-title", Label).update(node.title)
             description = self.query_one("#workflow-node-description", Static)
-            text = _node_description(node)
+            text = node_description(node)
             description.update(text)
             self.query_one("#workflow-node-help").display = bool(text)
 
@@ -306,7 +308,7 @@ def _field_placeholder(node: WorkflowNode, field_name: str) -> str:
     return ""
 
 
-def _node_property_options(
+def node_property_options(
     node: WorkflowNode,
     field_name: str,
 ) -> tuple[tuple[str, object], ...] | None:
@@ -389,7 +391,7 @@ def _visible_config_fields(node: WorkflowNode) -> tuple[str, ...]:
         )
     return tuple(field for field in fields if field not in hidden)
 
-def _node_description(node: WorkflowNode) -> str:
+def node_description(node: WorkflowNode) -> str:
     if isinstance(node, ImagesToFramesNode):
         return "Combine images in connection order at the selected FPS. Each directory contributes its files in filename order."
     if isinstance(node, SplitSpriteSheetNode):
@@ -400,10 +402,30 @@ def _node_description(node: WorkflowNode) -> str:
         return "Place equal-size frames in a transparent PNG. Margin surrounds the sheet and spacing separates cells. Use Fit frames first for mixed sizes."
     if isinstance(node, InspectFramesNode):
         return "Check visible bounds, disconnected areas, edges and alignment. Base rows measure the lowest visible band. Tile size only affects the report."
+    if isinstance(node, ScaleFramesNode):
+        return "Scale every frame by one factor, averaging whole areas. Give each sheet the factor that makes its figures as large as on the others. Alpha from the threshold up becomes opaque, the rest transparent. Mirror swaps left and right. Whole factors above 1 enlarge pixels."
+    if isinstance(node, NudgeFramesNode):
+        return "Move single frames. One line per frame: number x y, in pixels to the right and down. Frames count from 1. Unlisted frames stay. When a figure sticks out, all frames grow at the sides and the top. The bottom edge is the floor and cuts off what comes below."
+    if isinstance(node, MatchFrameColorsNode):
+        return "Bring the colors to those of the reference, channel by channel. The change is measured on one frame and is the same for all, so measure a frame that shows about the same as the reference."
+    if isinstance(node, MakePaletteNode):
+        return "One palette for all connected images and frames. Bits per channel limits the colors to what a machine can show, such as 5 for 15-bit color. The result is a picture that can be exported and changed."
+    if isinstance(node, ApplyPaletteNode):
+        return "Write indexed PNG frames with the nearest colors of the palette picture (1–255 colors). Index 0 is transparent."
+    if isinstance(node, OverlayPartNode):
+        return "Put a transparent part on single frames. One line per frame: number x y [angle] [behind] [mirror] [over x y radius]. The middle of the part comes x pixels right of the middle of the bottom edge and y above it. It turns counterclockwise at full size and is then scaled. Over keeps a circle of the figure in front, such as a fist, or with four numbers a box: left top right bottom. When a part sticks out, all frames grow at the sides and the top. The bottom edge is the floor and cuts off what comes below."
+    if isinstance(node, TrimFramesNode):
+        return "Cut each frame close to its figure. The middle of the bottom edge, or of the frame, stays in the middle, so a game can draw every frame at the same place. Frames get different sizes."
+    if isinstance(node, PickFramesNode):
+        return "Choose frames and their order, such as 1-4 8 1. A range may run back, such as 4-1. Frames keep the time that they stay. Audio is dropped."
+    if isinstance(node, TimeFramesNode):
+        return "Set how many ticks each frame stays, at FPS ticks a second: one number for all, or one for each. Repeat plays the sequence more often, to judge a loop. Audio is dropped."
+    if isinstance(node, ExportFramesNode):
+        return "Write each frame to a file of its own. {number} counts from 1. Existing files are protected, unless Replace is on."
     if isinstance(node, CompareFramesNode):
         return "Compare neighbors, include the loop seam, or compare with the first frame. A reference image or matching sequence overrides pairing. Tolerance filters the change count and heatmap. Mean error uses all pixels."
     if isinstance(node, ImageExportNode):
-        return "Output directory. Use {original_name} for the filename or {stem} for its base. Existing files are protected."
+        return "Output directory. Use {original_name} for the filename or {stem} for its base. Existing files are protected, unless Replace is on."
     if isinstance(node, ImageSourceNode) and node.config.mode == "directory":
         return "Process matching files directly in this folder. Filter with a glob such as *.png."
     if isinstance(node, ColorTransferNode):

@@ -334,7 +334,7 @@ no color. Use spatially corresponding images for this operation.
 
 1. Set **Image Source** to **directory**. Choose a folder and a case-sensitive
    filename filter such as `*.png` (default `*`). The engine reads supported
-   images directly in the folder, in filename order.
+   images directly in the folder, in filename order. Numbers count: `walk_2` comes before `walk_10`.
 2. Connect ordinary image operations. Branches from the same directory stay
    aligned. A single file on a second input acts as a fixed reference.
    Combining two independent directory sources in one operation is unsupported.

@@ -35,13 +35,13 @@ def open_artifact(path: Path) -> None:
     subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, check=True)
 
 
-def export_artifact(source: Path, destination: Path, *, expected_sha256: str | None = None) -> Path:
-    """Publish original file bytes atomically, without replacing existing exports."""
+def export_artifact(source: Path, destination: Path, *, expected_sha256: str | None = None, replace: bool = False) -> Path:
+    """Publish original file bytes atomically. An existing export is only replaced on request."""
     source = source.expanduser().resolve(strict=True)
     destination = destination.expanduser().resolve()
     if source.suffix.lower() != destination.suffix.lower():
         raise ValueError(f"export keeps the original format; use the {source.suffix} extension")
-    with atomic_export(destination) as temporary, source.open("rb") as stream:
+    with atomic_export(destination, replace=replace) as temporary, source.open("rb") as stream:
         if expected_sha256 is None:
             shutil.copyfileobj(stream, temporary)
         elif copy_sha256(stream, temporary) != expected_sha256:
@@ -50,11 +50,15 @@ def export_artifact(source: Path, destination: Path, *, expected_sha256: str | N
 
 
 @contextmanager
-def atomic_export(destination: Path) -> Iterator[BinaryIO]:
-    """Publish a complete file exclusively, including when another writer races us."""
+def atomic_export(destination: Path, *, replace: bool = False) -> Iterator[BinaryIO]:
+    """Publish a complete file, exclusively unless it may replace one, including when another writer races us."""
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".aigen-export-") as temporary:
         yield temporary
         temporary.flush()
         os.fsync(temporary.fileno())
-        os.link(temporary.name, destination)
+        if replace:
+            os.link(temporary.name, temporary.name + ".new")
+            os.replace(temporary.name + ".new", destination)
+        else:
+            os.link(temporary.name, destination)

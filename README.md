@@ -337,6 +337,8 @@ The same documents can be managed without the TUI:
 .venv/bin/aigen workflow run --input workflow.json --target collection-node-id
 .venv/bin/aigen workflow new --template video --output video-workflow.json
 .venv/bin/aigen workflow new --template animation --output animation.json
+.venv/bin/aigen workflow nodes
+.venv/bin/aigen workflow run --input animation.json --save fit=aligned.png
 ```
 While generation runs, the status line shows the backend's complete progress
 snapshot: progress bar, percentage, completed steps, phase, ETA, elapsed time,

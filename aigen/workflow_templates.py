@@ -41,6 +41,8 @@ from aigen.workflow_graph import (
     ExtractVideoFramesNode,
     ImagesToFramesNode, SplitSpriteSheetNode, FitFramesNode,
     PackSpriteSheetNode, InspectFramesNode, CompareFramesNode,
+    ScaleFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
+    ApplyPaletteNode, OverlayPartNode, TrimFramesNode, PickFramesNode, TimeFramesNode, ExportFramesNode,
     FramePostprocessNode,
     IllustrationUpscaleConfig,
     ImageEditConfig,
@@ -150,6 +152,26 @@ def create_workflow_node(
             return InspectFramesNode(**common)
         case NodeKind.COMPARE_FRAMES:
             return CompareFramesNode(**common)
+        case NodeKind.SCALE_FRAMES:
+            return ScaleFramesNode(**common)
+        case NodeKind.NUDGE_FRAMES:
+            return NudgeFramesNode(**common)
+        case NodeKind.MATCH_FRAME_COLORS:
+            return MatchFrameColorsNode(**common)
+        case NodeKind.MAKE_PALETTE:
+            return MakePaletteNode(**common)
+        case NodeKind.APPLY_PALETTE:
+            return ApplyPaletteNode(**common)
+        case NodeKind.OVERLAY_PART:
+            return OverlayPartNode(**common)
+        case NodeKind.TRIM_FRAMES:
+            return TrimFramesNode(**common)
+        case NodeKind.PICK_FRAMES:
+            return PickFramesNode(**common)
+        case NodeKind.TIME_FRAMES:
+            return TimeFramesNode(**common)
+        case NodeKind.EXPORT_FRAMES:
+            return ExportFramesNode(**common)
         case NodeKind.FRAME_POSTPROCESS:
             return FramePostprocessNode(
                 config=default_postprocess_config(),

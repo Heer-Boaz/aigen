@@ -1,0 +1,248 @@
+"""Bring drawn animation frames to the size, colors and palette of a game."""
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from itertools import groupby
+import re
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
+
+
+@dataclass(frozen=True)
+class PartPlacement:
+    x: float
+    y: float
+    angle: float
+    behind: bool
+    mirror: bool
+    # What stays over the part: circles (x, y, radius) and boxes (left, top, right, bottom).
+    over: tuple[tuple[float, ...], ...] = ()
+
+
+def _numbered_lines(text: str, frames: int | None) -> dict[int, list[str]]:
+    lines: dict[int, list[str]] = {}
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        number, *values = line.split()
+        if not number.isdecimal() or int(number) < 1:
+            raise ValueError(f"{line!r} must start with a frame number, counted from 1")
+        frame = int(number)
+        if frame in lines:
+            raise ValueError(f"Frame {frame} is listed twice")
+        if frames is not None and frame > frames:
+            raise ValueError(f"Frame {frame} is listed, but there are {frames} frames")
+        lines[frame] = values
+    return lines
+
+
+def parse_offsets(text: str, frames: int | None = None) -> dict[int, tuple[int, int]]:
+    """Lines of `frame x y`, in pixels to the right and down."""
+    offsets = {}
+    for frame, values in _numbered_lines(text, frames).items():
+        try:
+            x, y = map(int, values)
+        except ValueError:
+            raise ValueError(f"Frame {frame} needs two whole numbers: x y") from None
+        offsets[frame] = x, y
+    return offsets
+
+
+def parse_placements(text: str, frames: int | None = None) -> dict[int, PartPlacement]:
+    """Lines of `frame x y [angle] [behind] [mirror] [over x y radius] [over left top right bottom]`."""
+    placements = {}
+    for frame, values in _numbered_lines(text, frames).items():
+        words = {value for value in values if value in ("behind", "mirror")}
+        own, *over = (tuple(group) for is_over, group in groupby(["", *values], lambda value: value == "over") if not is_over)
+        try:
+            place = [float(value) for value in own[1:] if value not in words]
+            over = tuple(tuple(float(value) for value in area if value not in words) for area in over)
+            if (len(place) not in (2, 3) or any(len(area) not in (3, 4) for area in over)
+                    or values.count("over") != len(over) or not np.isfinite([*place, *sum(over, ())]).all()):
+                raise ValueError
+        except ValueError:
+            raise ValueError(f"Frame {frame} needs: x y [angle] [behind] [mirror] [over x y radius]") from None
+        placements[frame] = PartPlacement(*place, *[0] * (3 - len(place)), "behind" in words, "mirror" in words, over)
+    return placements
+
+
+def parse_holds(text: str, frames: int | None = None) -> tuple[int, ...]:
+    """The ticks of each frame. A single number counts for every frame."""
+    try:
+        holds = tuple(map(int, text.replace(",", " ").split()))
+    except ValueError:
+        raise ValueError("Holds must be whole numbers") from None
+    if not holds or min(holds) < 1:
+        raise ValueError("Holds must be positive numbers")
+    if frames is None or len(holds) == frames:
+        return holds
+    if len(holds) == 1:
+        return holds * frames
+    raise ValueError(f"There are {len(holds)} holds for {frames} frames")
+
+
+def parse_picks(text: str, frames: int | None = None) -> tuple[int, ...]:
+    """The numbers of the chosen frames, from numbers and ranges such as `1-4 8 1`."""
+    picks: list[int] = []
+    for item in text.replace(",", " ").split():
+        if re.fullmatch(r"[0-9]+(-[0-9]+)?", item) is None:
+            raise ValueError(f"Not a frame or a range of frames: {item!r}")
+        first, last = map(int, (item.split("-") * 2)[:2])
+        picks.extend(range(first, last + 1) if first <= last else range(first, last - 1, -1))
+    if not picks:
+        raise ValueError("Choose at least one frame")
+    wrong = next((number for number in picks if number < 1 or (frames is not None and number > frames)), None)
+    if wrong is not None:
+        raise ValueError(f"There is no frame {wrong}" + (f", there are {frames} frames" if frames is not None else ""))
+    return tuple(picks)
+
+
+def scale_frame(image: Image.Image, factor: float, sharpen: int, threshold: int) -> Image.Image:
+    """Average whole areas, without color from transparent pixels, and keep a hard edge."""
+    size = tuple(max(1, round(side * factor)) for side in image.size)
+    pixels = np.asarray(image.convert("RGBA"), dtype=np.float32)
+    alpha = pixels[..., 3:] / 255
+    planes = np.moveaxis(np.concatenate([pixels[..., :3] * alpha, alpha], 2), 2, 0)
+    small = np.stack([np.asarray(Image.fromarray(plane).resize(size, Image.Resampling.BOX)) for plane in planes], 2)
+    color = small[..., :3] / np.maximum(small[..., 3:], 1e-6)
+    result = np.concatenate([color, np.where(small[..., 3:] * 255 >= threshold - 0.5, 255, 0)], 2)
+    scaled = Image.fromarray(np.clip(result + 0.5, 0, 255).astype(np.uint8))
+    return scaled.filter(ImageFilter.UnsharpMask(1, sharpen, 0)) if sharpen else scaled
+
+
+def room_for(size: tuple[int, int], figure: Image.Image, x: int, y: int) -> tuple[int, int]:
+    """How much wider on both sides, and how much higher, a frame has to be to hold a figure at x y.
+
+    The bottom edge is the floor: it cuts off what comes below."""
+    left, top, right, _ = figure.getchannel("A").getbbox() or (-x, -y, -x, -y)
+    return max(0, -x - left, x + right - size[0]), max(0, -y - top)
+
+
+def shift_frame(image: Image.Image, x: int, y: int, side: int = 0, above: int = 0) -> Image.Image:
+    image = image.convert("RGBA")
+    result = Image.new("RGBA", (image.width + 2 * side, image.height + above))
+    result.paste(image, (side + x, above + y))
+    return result
+
+
+def trim_frame(image: Image.Image, pivot: str) -> Image.Image:
+    """Cut a frame close to its figure, with the pivot still in the middle of the bottom edge or of the frame."""
+    image = image.convert("RGBA")
+    box = image.getchannel("A").getbbox()
+    if box is None:
+        raise ValueError("There are no visible pixels to trim to")
+    left, top, right, bottom = box
+    x, y = image.width // 2, image.height // 2
+    half = max(x - left, right - x)
+    if pivot == "bottom":
+        return image.crop((x - half, top, x + half, image.height))
+    rise = max(y - top, bottom - y)
+    return image.crop((x - half, y - rise, x + half, y + rise))
+
+
+def _visible(image: Image.Image) -> np.ndarray:
+    pixels = np.asarray(image.convert("RGBA"))
+    return pixels[..., :3][pixels[..., 3] >= 128]
+
+
+def match_frame_colors(measured: Image.Image, reference: Image.Image, strength: float) -> list[int]:
+    """The lookup table that brings each color channel to the distribution of the reference.
+
+    It is measured on one frame and serves the whole sequence, so that no color
+    flickers when a pose shows more or less of something."""
+    source, target = _visible(measured), _visible(reference)
+    if not len(source) or not len(target):
+        raise ValueError("The measured frame and the reference need visible pixels")
+    steps = np.linspace(0, 100, 65)
+    levels = np.arange(256)
+    curves = [
+        np.interp(levels, np.percentile(source[:, channel], steps), np.percentile(target[:, channel], steps))
+        * strength + levels * (1 - strength) + 0.5
+        for channel in range(3)
+    ]
+    return np.concatenate([*curves, levels]).clip(0, 255).astype(np.uint8).tolist()
+
+
+def make_palette(images: Sequence[Image.Image], colors: int, bits: int) -> Image.Image:
+    """One palette for the visible pixels of all images, as a picture of 16 colors a row."""
+    pixels = np.concatenate([_visible(image) for image in images])
+    if not len(pixels):
+        raise ValueError("The images have no visible pixels")
+    quantized = Image.fromarray(pixels[None]).quantize(
+        colors, Image.Quantize.MEDIANCUT, kmeans=4, dither=Image.Dither.NONE)
+    palette = np.array(quantized.getpalette()[:colors * 3], dtype=np.uint16).reshape(-1, 3)
+    # What a machine with `bits` per channel shows: the high bits repeat in the low ones.
+    levels = (palette * (2 ** bits - 1) + 127) // 255
+    palette = sum((levels << (8 - bits)) >> shift for shift in range(0, 8, bits)).astype(np.uint8)
+    palette = np.array(list(dict.fromkeys(map(tuple, palette.tolist()))), dtype=np.uint8)
+    swatch = np.zeros((-(-len(palette) // 16), 16, 4), dtype=np.uint8)
+    swatch.reshape(-1, 4)[:len(palette)] = np.insert(palette, 3, 255, axis=1)
+    return Image.fromarray(swatch)
+
+
+def palette_colors(image: Image.Image) -> list[tuple[int, int, int]]:
+    """The different visible colors of a picture, in reading order."""
+    colors = list(dict.fromkeys(map(tuple, _visible(image).tolist())))
+    if not 0 < len(colors) <= 255:
+        raise ValueError(f"A palette has 1 to 255 colors besides transparency; this picture has {len(colors)}")
+    return colors
+
+
+def apply_palette(image: Image.Image, colors: Sequence[tuple[int, int, int]]) -> Image.Image:
+    """An indexed image with the nearest colors. Index 0 is transparent."""
+    flat = [channel for color in colors for channel in color]
+    palette = Image.new("P", (1, 1))
+    # The rest repeats the first color, or black would be chosen where the palette has none.
+    palette.putpalette(flat + list(colors[0]) * (256 - len(colors)))
+    image = image.convert("RGBA")
+    index = np.asarray(image.convert("RGB").quantize(palette=palette, dither=Image.Dither.NONE))
+    index = np.where(index < len(colors), index, 0) + 1
+    result = Image.fromarray(np.where(np.asarray(image)[..., 3] >= 128, index, 0).astype(np.uint8), "P")
+    result.putpalette([0, 0, 0, *flat])
+    result.info["transparency"] = 0
+    return result
+
+
+def turned_part(part: Image.Image, place: PartPlacement, factor: float, sharpen: int) -> Image.Image:
+    """The part as it comes on a frame. It is turned at full size, before it is made smaller."""
+    part = part.convert("RGBA")
+    # Its middle is that of what can be seen, without a faint haze.
+    box = part.getchannel("A").point(lambda alpha: 255 if alpha >= 128 else 0).getbbox()
+    if box is None:
+        raise ValueError("The part has no visible pixels")
+    part = part.crop(box)
+    if place.mirror:
+        part = ImageOps.mirror(part)
+    return scale_frame(part.rotate(place.angle, Image.Resampling.BICUBIC, expand=True), factor, sharpen, 128)
+
+
+def part_corner(size: tuple[int, int], part: Image.Image, place: PartPlacement) -> tuple[int, int]:
+    """Places count from the middle of the bottom edge of the frame to the middle of the part."""
+    return round(size[0] / 2 + place.x - part.width / 2), round(size[1] - place.y - part.height / 2)
+
+
+def overlay_part(
+    image: Image.Image, part: Image.Image, place: PartPlacement, side: int = 0, above: int = 0,
+) -> Image.Image:
+    image = shift_frame(image, 0, 0, side, above)
+    layer = Image.new("RGBA", image.size)
+    layer.paste(part, part_corner(image.size, part, place))
+    if place.behind:
+        return Image.alpha_composite(layer, image)
+    result = Image.alpha_composite(image, layer)
+    if place.over:
+        mask = Image.new("L", image.size)
+        draw = ImageDraw.Draw(mask)
+        middle, floor = image.width / 2, image.height
+        for area in place.over:
+            if len(area) == 3:
+                x, y, radius = middle + area[0], floor - area[1], area[2]
+                draw.ellipse((x - radius, y - radius, x + radius, y + radius), fill=255)
+            else:
+                left, right = sorted((middle + area[0], middle + area[2]))
+                top, bottom = sorted((floor - area[1], floor - area[3]))
+                draw.rectangle((left, top, right - 1, bottom - 1), fill=255)
+        result = Image.alpha_composite(result, Image.composite(image, Image.new("RGBA", image.size), mask))
+    return result

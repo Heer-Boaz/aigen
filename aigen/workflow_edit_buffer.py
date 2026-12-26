@@ -162,7 +162,7 @@ class WorkflowEditBuffer:
             raw_value=name,
         )
         return self._commit(
-            _document_with_property_edit(self._document, edit),
+            document_with_property_edit(self._document, edit),
             _property_edit_label(self._document, edit),
         )
 
@@ -459,7 +459,7 @@ class WorkflowEditBuffer:
             raw_value=title,
         )
         return self._commit(
-            _document_with_property_edit(self._document, edit),
+            document_with_property_edit(self._document, edit),
             _property_edit_label(self._document, edit),
         )
 
@@ -523,7 +523,7 @@ class WorkflowEditBuffer:
             raw_value=raw_value,
         )
         return self._commit(
-            _document_with_property_edit(self._document, edit),
+            document_with_property_edit(self._document, edit),
             _property_edit_label(self._document, edit),
         )
 
@@ -534,7 +534,7 @@ class WorkflowEditBuffer:
         document = self._document
         for edit in edits:
             try:
-                document = _document_with_property_edit(document, edit)
+                document = document_with_property_edit(document, edit)
             except (ValidationError, ValueError) as error:
                 raise WorkflowPropertyEditError(edit, error) from error
         return self._commit(
@@ -599,7 +599,7 @@ class WorkflowEditBuffer:
         self._redo.clear()
 
 
-def _document_with_property_edit(
+def document_with_property_edit(
     document: WorkflowGraph,
     edit: WorkflowPropertyEdit,
 ) -> WorkflowGraph:

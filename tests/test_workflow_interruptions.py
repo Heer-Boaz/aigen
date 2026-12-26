@@ -78,7 +78,7 @@ class WorkflowInterruptionTests(unittest.TestCase):
                     return execute_workflow(workflow, **kwargs)
 
                 args = argparse.Namespace(workflow_operation="run", input=self.document,
-                                          targets=None, runs_root=root, run_id=None)
+                                          targets=None, settings=[], saves=[], runs_root=root, run_id=None)
                 stderr = io.StringIO()
                 with patch("aigen.workflow_commands.execute_workflow", side_effect=run):
                     code = run_workflow_command(args, io.StringIO(), stderr, progress=SILENT_STATUS)

@@ -25,6 +25,7 @@ from aigen.workflow_execution import (
     execute_workflow,
     format_workflow_event,
 )
+from aigen.workflow_saves import parse_saves, save_results, set_values
 from aigen.workflow_templates import (
     animation_workflow_template, character_workflow_template, image_style_workflow_template, keyframed_video_workflow_template,
 )
@@ -66,9 +67,17 @@ def add_workflow_commands(subparsers: Any) -> None:
         parser.add_argument("--source", help="Image source node ID to bind to each file")
         parser.add_argument("--target", action="append", dest="targets", help="Execute only this node and its dependencies")
         parser.add_argument("--runs-root", type=Path, default=DEFAULT_WORKFLOW_RUNS_ROOT)
+        parser.add_argument("--set", action="append", default=[], dest="settings", metavar="NODE.FIELD=VALUE",
+                            help="Use another setting for this run; the document stays as it is")
+    run.add_argument("--save", action="append", default=[], dest="saves", metavar="NODE[.OUTPUT]=PATH",
+                     help="Write a result to this path, over an earlier file, and run only what it needs. Frames go "
+                          "to a directory, or in one overview for an image file name. A .json path takes the report")
     run.add_argument("--base-dir", type=Path, help=argparse.SUPPRESS)
-    batch.set_defaults(run_id=None, base_dir=None)
+    batch.set_defaults(run_id=None, base_dir=None, saves=[])
     run.add_argument("--run-id", help="Preassigned execution ID for a supervising caller")
+
+    nodes = operations.add_parser("nodes", help="List the kinds of nodes, or describe some with their settings")
+    nodes.add_argument("kinds", nargs="*", metavar="kind")
 
 
 def run_workflow_command(
@@ -79,6 +88,10 @@ def run_workflow_command(
     progress: StatusReporter,
 ) -> int:
     try:
+        if args.workflow_operation == "nodes":
+            from aigen.workflow_node_help import describe_nodes
+            stdout.write(describe_nodes(args.kinds) + "\n")
+            return 0
         if args.workflow_operation == "new":
             output = args.output.expanduser().resolve()
             if output.exists():
@@ -106,8 +119,9 @@ def run_workflow_command(
         elif args.workflow_operation in ("run", "batch"):
             from aigen.workflow_batch import bind_directories
             path = args.input.expanduser().resolve()
-            graph = load_workflow_document(path)
-            targets = tuple(args.targets) if args.targets else None
+            graph = set_values(load_workflow_document(path), args.settings)
+            saves = parse_saves(graph, args.saves)
+            targets = tuple(dict.fromkeys([*(args.targets or ()), *(port.node_id for port, _ in saves)])) or None
             if getattr(args, "input_dir", None) or getattr(args, "output_dir", None) or getattr(args, "source", None):
                 graph, targets = bind_directories(
                     graph, targets, input_dir=args.input_dir, output_dir=args.output_dir, source=args.source,
@@ -157,7 +171,11 @@ def run_workflow_command(
                     node_progress_sink=emit_node_progress,
                     run_id=args.run_id,
                 )
+                save_results(run_result.node_manifests, saves)
                 payload = run_result.to_json()
+                if saves:
+                    del payload["nodes"], payload["outputs"]
+                    payload["saved"] = [str(saved.expanduser().resolve()) for _, saved in saves]
                 if args.workflow_operation == "batch":
                     images = next(iter(run_result.terminal_outputs.values()))["image"]
                     from aigen.workflow_artifacts import ImageBatchArtifact

@@ -1,0 +1,170 @@
+"""Run the workflow nodes that finish animation frames for a game."""
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from fractions import Fraction
+from itertools import accumulate
+from pathlib import Path
+
+from PIL import Image, ImageOps
+
+from aigen.artifact_actions import export_artifact
+from aigen.frame_finishing import (
+    apply_palette, make_palette, match_frame_colors, overlay_part, palette_colors, parse_holds, parse_offsets,
+    parse_picks, parse_placements, part_corner, room_for, scale_frame, shift_frame, trim_frame, turned_part,
+)
+from aigen.image_io import open_image
+from aigen.media_timing import FrameTimeline
+from aigen.workflow_artifacts import ImageArtifact, ImageSequenceArtifact, WorkflowArtifact, one_artifact
+from aigen.workflow_cache import GeneratedNodeOutput
+from aigen.workflow_graph import (
+    ApplyPaletteNode, ArtifactType, ExportFramesConfig, MakePaletteNode, MatchFrameColorsNode,
+    NudgeFramesNode, OverlayPartNode, PickFramesNode, ScaleFramesNode, TimeFramesNode, TrimFramesNode, WorkflowNode,
+)
+
+
+FRAME_FINISHING_NODES = (
+    ScaleFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
+    ApplyPaletteNode, OverlayPartNode, TrimFramesNode, PickFramesNode, TimeFramesNode,
+)
+
+
+@dataclass(frozen=True)
+class CompiledFrameExport:
+    directory: Path
+    filename: str
+    replace: bool
+
+
+def plan_frame_export(config: ExportFramesConfig, base: Path) -> CompiledFrameExport:
+    if not config.path.strip():
+        raise ValueError("Export frames needs an output directory")
+    if "{number}" not in config.filename or "/" in config.filename or "\\" in config.filename:
+        raise ValueError(f"Export filename needs {{number}} and no directory: {config.filename!r}")
+    return CompiledFrameExport((base / Path(config.path).expanduser()).resolve(), config.filename, config.replace)
+
+
+def export_frames(config: CompiledFrameExport, images: ImageSequenceArtifact) -> None:
+    """Write each frame under its number, counted from 1. Unless files may be replaced, nothing is written when one exists."""
+    destinations = [
+        config.directory / (config.filename.replace("{number}", str(number)) + Path(path).suffix)
+        for number, path in enumerate(images.paths, 1)
+    ]
+    existing = next((path for path in destinations if path.exists() or path.is_symlink()), None)
+    if existing is not None and not config.replace:
+        raise ValueError(f"Output already exists: {existing}")
+    checksums = images.frame_sha256s or (None,) * len(destinations)
+    for path, destination, checksum in zip(images.paths, destinations, checksums, strict=True):
+        export_artifact(Path(path), destination, expected_sha256=checksum, replace=config.replace)
+
+
+def check_frame_table(node: WorkflowNode) -> None:
+    if isinstance(node, NudgeFramesNode):
+        parse_offsets(node.config.offsets)
+    elif isinstance(node, OverlayPartNode):
+        parse_placements(node.config.placements)
+    elif isinstance(node, PickFramesNode):
+        parse_picks(node.config.frames)
+    elif isinstance(node, TimeFramesNode):
+        parse_holds(node.config.holds)
+
+
+def _arranged(images: ImageSequenceArtifact, numbers: Sequence[int], tick: Fraction,
+              durations: tuple[int, ...]) -> dict[str, GeneratedNodeOutput]:
+    timeline = FrameTimeline(time_base=tick, durations=durations, pts=(0, *accumulate(durations[:-1])))
+    paths = tuple(Path(images.paths[number - 1]) for number in numbers)
+    return {"images": GeneratedNodeOutput(ArtifactType.IMAGE_SEQUENCE, paths, timeline=timeline)}
+
+
+def _room(images: ImageSequenceArtifact, figures: Mapping[int, tuple[Image.Image, tuple[int, int]]]) -> tuple[int, int]:
+    """Every frame grows as much as the one that needs it most: wider on both sides, and higher."""
+    side = above = 0
+    for number, (figure, corner) in figures.items():
+        wider, higher = room_for(_load(images.paths[number - 1]).size, figure, *corner)
+        side, above = max(side, wider), max(above, higher)
+    return side, above
+
+
+def _load(path: str) -> Image.Image:
+    with open_image(Path(path)) as image:
+        return image.convert("RGBA")
+
+
+def finish_frames(
+    node: WorkflowNode, inputs: Mapping[str, Sequence[WorkflowArtifact]], staging: Path,
+) -> dict[str, GeneratedNodeOutput]:
+    if isinstance(node, MakePaletteNode):
+        paths = [path for artifact in inputs["images"] for path in _paths(artifact)]
+        output = staging / "palette.png"
+        make_palette([_load(path) for path in paths], node.config.colors, node.config.bits).save(output)
+        return {"image": GeneratedNodeOutput(ArtifactType.IMAGE, (output,))}
+
+    images = one_artifact(inputs, "images", ImageSequenceArtifact)
+    count = len(images.paths)
+    if isinstance(node, TimeFramesNode):
+        return _arranged(images, tuple(range(1, count + 1)) * node.config.repeat, Fraction(1, node.config.fps),
+                         parse_holds(node.config.holds, count) * node.config.repeat)
+    if isinstance(node, PickFramesNode):
+        picks = parse_picks(node.config.frames, count)
+        if images.timeline is None:
+            paths = tuple(Path(images.paths[number - 1]) for number in picks)
+            return {"images": GeneratedNodeOutput(ArtifactType.IMAGE_SEQUENCE, paths)}
+        return _arranged(images, picks, images.timeline.time_base,
+                         tuple(images.timeline.durations[number - 1] for number in picks))
+
+    finish: Callable[[int, Image.Image], Image.Image]
+    if isinstance(node, ScaleFramesNode):
+        config = node.config
+        finish = lambda number, frame: scale_frame(ImageOps.mirror(frame) if config.mirror else frame,
+                                                   config.factor, config.sharpen, config.threshold)
+    elif isinstance(node, NudgeFramesNode):
+        offsets = parse_offsets(node.config.offsets, count)
+        room = _room(images, {number: (_load(images.paths[number - 1]), offset) for number, offset in offsets.items()})
+        finish = lambda number, frame: shift_frame(frame, *offsets.get(number, (0, 0)), *room)
+    elif isinstance(node, TrimFramesNode):
+        finish = lambda number, frame: trim_frame(frame, node.config.pivot)
+    elif isinstance(node, MatchFrameColorsNode):
+        if node.config.measure > count:
+            raise ValueError(f"There is no frame {node.config.measure} to measure, there are {count} frames")
+        table = match_frame_colors(_load(images.paths[node.config.measure - 1]), _load(_one_path(inputs, "reference")), node.config.strength)
+        finish = lambda number, frame: frame.point(table)
+    elif isinstance(node, ApplyPaletteNode):
+        colors = palette_colors(_load(_one_path(inputs, "palette")))
+        finish = lambda number, frame: apply_palette(frame, colors)
+    elif isinstance(node, OverlayPartNode):
+        placements = parse_placements(node.config.placements, count)
+        part = _load(_one_path(inputs, "part"))
+        parts = {number: turned_part(part, place, node.config.factor, node.config.sharpen)
+                 for number, place in placements.items()}
+        corners = {number: part_corner(_load(images.paths[number - 1]).size, parts[number], place)
+                   for number, place in placements.items()}
+        room = _room(images, {number: (parts[number], corner) for number, corner in corners.items()})
+        finish = lambda number, frame: (
+            overlay_part(frame, parts[number], placements[number], *room)
+            if number in placements else shift_frame(frame, 0, 0, *room)
+        )
+    else:
+        raise TypeError(f"not a frame finishing node: {node.kind}")
+
+    outputs = []
+    for number, path in enumerate(images.paths, 1):
+        output = staging / f"frame-{number}.png"
+        try:
+            finish(number, _load(path)).save(output)
+        except ValueError as error:
+            raise ValueError(f"Frame {number}: {error}") from error
+        outputs.append(output)
+    return {"images": GeneratedNodeOutput(ArtifactType.IMAGE_SEQUENCE, tuple(outputs))}
+
+
+def _paths(artifact: WorkflowArtifact) -> tuple[str, ...]:
+    if isinstance(artifact, ImageSequenceArtifact):
+        return artifact.paths
+    if isinstance(artifact, ImageArtifact):
+        return (artifact.path,)
+    return tuple(image.path for image in artifact.images.values())
+
+
+def _one_path(inputs: Mapping[str, Sequence[WorkflowArtifact]], port: str) -> str:
+    return one_artifact(inputs, port, ImageArtifact).path
