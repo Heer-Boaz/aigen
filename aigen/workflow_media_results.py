@@ -2,18 +2,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from hashlib import file_digest
-import json
-import os
 from pathlib import Path
-import tempfile
-import zipfile
 
 import av
 from PIL import Image
 
 from aigen.artifact_actions import export_artifact
+from aigen.frame_export import export_frame_sequence
 from aigen.image_io import load_thumbnail
-from aigen.manifest_io import copy_sha256, sha256_file
+from aigen.manifest_io import sha256_file
 from aigen.workflow_artifacts import AudioArtifact, ImageSequenceArtifact, VideoArtifact, MaskArtifact
 from aigen.workflow_cache import WorkflowNodeCache
 from aigen.workflow_results import load_node_result
@@ -80,15 +77,20 @@ def media_path(artifact: MediaArtifact) -> Path:
     return Path(artifact.path)
 
 
+def frame_thumbnail(frames: ImageSequenceArtifact, index: int, size: tuple[int, int]) -> Image.Image:
+    if frames.frame_sha256s is None:
+        raise ValueError("legacy frames have no recorded checksums")
+    return load_thumbnail(Path(frames.paths[index]), size, expected_sha256=frames.frame_sha256s[index],
+                          background="#35455c")
+
+
 def media_preview(artifact: MediaArtifact, size: tuple[int, int]) -> Image.Image | None:
     if isinstance(artifact, MaskArtifact):
         return load_thumbnail(Path(artifact.path), size, expected_sha256=artifact.content_sha256)
     if isinstance(artifact, AudioArtifact):
         return None
     if isinstance(artifact, ImageSequenceArtifact):
-        if artifact.frame_sha256s is None:
-            raise ValueError("legacy frames have no recorded checksums")
-        return load_thumbnail(Path(artifact.paths[0]), size, expected_sha256=artifact.frame_sha256s[0])
+        return frame_thumbnail(artifact, 0, size)
     if artifact.content_sha256 is None:
         raise ValueError("legacy video has no recorded checksum")
     # One poster frame only: opening a result never decodes the entire video.
@@ -123,34 +125,4 @@ def export_media(artifact: MediaArtifact, destination: Path) -> Path:
         if checksum is None:
             raise ValueError("media result has no recorded checksum")
         return export_artifact(media_path(artifact), destination, expected_sha256=checksum)
-    if artifact.frame_sha256s is None:
-        raise ValueError("frame sequence has no recorded checksums")
-    destination = destination.expanduser().resolve()
-    if destination.suffix.lower() != ".zip":
-        raise ValueError("export frame sequences as a .zip archive")
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".aigen-export-") as temporary:
-        with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_STORED) as archive:
-            names = []
-            for index, (source, checksum) in enumerate(zip(artifact.paths, artifact.frame_sha256s, strict=True)):
-                name = f"frame-{index:06d}{Path(source).suffix}"
-                with Path(source).open("rb") as stream, archive.open(name, "w", force_zip64=True) as output:
-                    if copy_sha256(stream, output) != checksum:
-                        raise ValueError(f"frame changed since this result was recorded: {source}")
-                names.append(name)
-            audio = artifact.audio
-            if audio is not None:
-                name = f"audio-source{Path(audio.path).suffix}"
-                with Path(audio.path).open("rb") as stream, archive.open(name, "w", force_zip64=True) as output:
-                    if copy_sha256(stream, output) != audio.file_sha256:
-                        raise ValueError(f"audio changed since this result was recorded: {audio.path}")
-                audio = audio.model_copy(update={"path": name})
-            archive.writestr("frames.json", json.dumps({
-                "paths": names,
-                "timeline": artifact.timeline.model_dump(mode="json") if artifact.timeline else None,
-                "audio": audio.model_dump(mode="json") if audio else None,
-            }, indent=2))
-        temporary.flush()
-        os.fsync(temporary.fileno())
-        os.link(temporary.name, destination)
-    return destination
+    return export_frame_sequence(artifact, destination)

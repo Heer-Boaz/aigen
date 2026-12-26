@@ -14,11 +14,19 @@ IMAGE_EXTENSIONS = frozenset({".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff", 
 
 
 @contextmanager
-def open_image(path: Path) -> Iterator[Image.Image]:
+def open_image(path: Path, *, expected_sha256: str | None = None,
+               draft_size: tuple[int, int] | None = None) -> Iterator[Image.Image]:
     """Decode pixels in display orientation, retaining color mode and metadata."""
-    with Image.open(path) as image:
-        ImageOps.exif_transpose(image, in_place=True)
-        yield image
+    with open(path, "rb") as stream:
+        if expected_sha256 is not None:
+            if file_digest(stream, "sha256").hexdigest() != expected_sha256:
+                raise ValueError(f"Image contents changed since this result was recorded: {path}")
+            stream.seek(0)
+        with Image.open(stream) as image:
+            if draft_size is not None:
+                image.draft("RGB", draft_size)
+            ImageOps.exif_transpose(image, in_place=True)
+            yield image
 
 
 def oriented_image_size(image: Image.Image) -> tuple[int, int]:
@@ -38,18 +46,16 @@ def image_alpha(image: Image.Image) -> Image.Image | None:
     return None
 
 
-def load_thumbnail(path: Path, size: tuple[int, int], *, expected_sha256: str | None = None) -> Image.Image:
+def load_thumbnail(path: Path, size: tuple[int, int], *, expected_sha256: str | None = None,
+                   background: str | None = None) -> Image.Image:
     """Decode a display-only preview; never used for model conditioning."""
-    with path.open("rb") as stream:
-        if expected_sha256 is not None:
-            if file_digest(stream, "sha256").hexdigest() != expected_sha256:
-                raise ValueError(f"Image contents changed since this result was recorded: {path}")
-            stream.seek(0)
-        with Image.open(stream) as source:
-            source.draft("RGB", size)
-            ImageOps.exif_transpose(source, in_place=True)
-            source.thumbnail(size, Image.Resampling.LANCZOS)
-            return source.convert("RGB")
+    with open_image(path, expected_sha256=expected_sha256, draft_size=size) as source:
+        source.thumbnail(size, Image.Resampling.LANCZOS)
+        if background is not None and (alpha := image_alpha(source)) is not None:
+            canvas = Image.new("RGB", source.size, background)
+            canvas.paste(source, mask=alpha)
+            return canvas
+        return source.convert("RGB")
 
 
 def fit_image_canvas(

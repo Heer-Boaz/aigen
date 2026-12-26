@@ -19,7 +19,7 @@ from aigen.manifest_io import ManifestIOError
 from aigen.tui_dialogs import PromptDialog
 from aigen.tui_action_button import ActionButton
 from aigen.tui_result_records import ResultRecords
-from aigen.workflow_result_widgets import ResultComparison, ResultPreview
+from aigen.workflow_result_widgets import InputPreview, ResultComparison, ResultPreview
 from aigen.workflow_artifacts import (AudioArtifact, ImageArtifact, ImageBatchArtifact, ImageCandidate, ImageCollectionArtifact, MaskArtifact,
     ImageSequenceArtifact, KeyframeArtifact, ReferencePackArtifact, VideoArtifact)
 from aigen.workflow_media_results import (MediaCandidate, export_media, media_label, media_path,
@@ -215,9 +215,13 @@ class WorkflowResults(ModalScreen[tuple[str, ImageResultReference] | None]):
                     artifact = artifact.image
                 if isinstance(artifact, (VideoArtifact, ImageSequenceArtifact, AudioArtifact)):
                     try:
-                        previews.append((f"{port.replace('_', ' ').capitalize()} · {media_label(artifact)}", media_preview(artifact, (160, 128))))
+                        previews.append(InputPreview(
+                            f"{port.replace('_', ' ').capitalize()} · {media_label(artifact)}",
+                            media_preview(artifact, (160, 128)),
+                            artifact if isinstance(artifact, ImageSequenceArtifact) else None,
+                        ))
                     except (OSError, ValueError) as error:
-                        previews.append((f"Input unavailable: {error}", None))
+                        previews.append(InputPreview(f"Input unavailable: {error}", None))
                     continue
                 if isinstance(artifact, (ImageArtifact, MaskArtifact)):
                     files = ((artifact.path, artifact.content_sha256),)
@@ -230,15 +234,15 @@ class WorkflowResults(ModalScreen[tuple[str, ImageResultReference] | None]):
                     if isinstance(artifact, ReferencePackArtifact):
                         label += f" · image {file_index + 1}"
                     if expected_sha256 is None:
-                        previews.append((f"Original input unavailable: legacy record has no file checksum · {input_path}", None))
+                        previews.append(InputPreview(f"Original input unavailable: legacy record has no file checksum · {input_path}", None))
                         continue
                     try:
                         preview = load_thumbnail(Path(input_path), (160, 128), expected_sha256=expected_sha256)
                     except (OSError, ValueError) as error:
                         # Missing historical inputs do not make an existing output unreadable.
-                        previews.append((f"Input unavailable: {input_path}: {error}", None))
+                        previews.append(InputPreview(f"Input unavailable: {input_path}: {error}", None))
                     else:
-                        previews.append((label, preview))
+                        previews.append(InputPreview(label, preview))
         return previews
 
     @on(ResultPreview.Highlighted)
@@ -269,7 +273,10 @@ class WorkflowResults(ModalScreen[tuple[str, ImageResultReference] | None]):
         self._inspected_result = result
         self._enable_actions(True)
         label, preview, _ = self._previews[index]
-        self.query_one(ResultComparison).set_output(preview, label)
+        frames = candidate.artifact if isinstance(candidate, MediaCandidate) else None
+        self.query_one(ResultComparison).set_output(
+            preview, label, frames if isinstance(frames, ImageSequenceArtifact) and frames.frame_sha256s else None,
+        )
         backend = result.details.effective_config.get("backend", "") if result.details else ""
         target = next((node for node in self.targets if node.config.selected == getattr(candidate, "reference", None)), None)
         summary = f"Output {index + 1}/{len(self.candidates)} · {label.replace(chr(10), ' · ')}"
@@ -303,6 +310,7 @@ class WorkflowResults(ModalScreen[tuple[str, ImageResultReference] | None]):
         if action == "result-close":
             self.dismiss(None)
         elif action == "result-info":
+            self.query_one(ResultComparison).player.pause()
             self.toggle_class("details-open")
             event.button.label = "Preview" if self.has_class("details-open") else "Details"
             if self.has_class("details-open"):
@@ -314,14 +322,17 @@ class WorkflowResults(ModalScreen[tuple[str, ImageResultReference] | None]):
                             else "frames.zip" if isinstance(candidate.artifact, ImageSequenceArtifact) else media_path(candidate.artifact).name)
                 if isinstance(candidate, ImageCandidate) and candidate.reference.filename:
                     filename = Path(candidate.reference.filename).with_suffix(Path(candidate.image.path).suffix).name
-                self.app.push_screen(PromptDialog("Export original result", "Destination path", str(Path.cwd() / filename)),
+                prompt = ("Original frames (.zip) or silent loop (.apng)"
+                          if isinstance(candidate, MediaCandidate) and isinstance(candidate.artifact, ImageSequenceArtifact)
+                          else "Destination path")
+                self.app.push_screen(PromptDialog("Export result", prompt, str(Path.cwd() / filename)),
                                      lambda path: self._export_destination(candidate, path))
             elif action in ("result-open", "result-select", "result-log"):
                 self.apply_action(action, self.candidates[self.highlighted_index])
 
     def _export_destination(self, candidate: ImageCandidate | MediaCandidate, path: str | None) -> None:
         if path is not None:
-            self._status(f"Exporting original result to {path}…")
+            self._status(f"Exporting result to {path}…")
             self.app.run_worker(partial(self._export_result, self.app, candidate, Path(path)),
                                 name="Export original result", group="artifact-export")
 
@@ -345,8 +356,8 @@ class WorkflowResults(ModalScreen[tuple[str, ImageResultReference] | None]):
             app.notify(str(error), title="Export failed", severity="error", timeout=15)
         else:
             if self.is_attached:
-                self._status(f"Exported original result: {exported}")
-            app.notify(f"Saved original result: {exported}", title="Export completed", timeout=10)
+                self._status(f"Exported result: {exported}")
+            app.notify(f"Saved result: {exported}", title="Export completed", timeout=10)
 
     @work(group="result-action", exclusive=True)
     async def apply_action(self, action: str, candidate: ImageCandidate | MediaCandidate) -> None:
@@ -377,8 +388,14 @@ class WorkflowResults(ModalScreen[tuple[str, ImageResultReference] | None]):
         image_selected = self.highlighted_index is not None and isinstance(self.candidates[self.highlighted_index], ImageCandidate)
         self.query_one("#result-select", Button).disabled = not (enabled and self.targets and image_selected)
 
+    def on_screen_suspend(self) -> None:
+        self.query_one(ResultComparison).player.pause()
+
     def action_move_candidate(self, direction: int) -> None:
-        if self.candidates:
+        player = self.query_one(ResultComparison).player
+        if player.display and len(self.candidates) == 1 and not self.has_class("details-open"):
+            player.seek(player.index + direction)
+        elif self.candidates:
             index = (self._requested_index + direction) % len(self.candidates)
             self.inspect_candidate(self.candidates[index], index, self._view_id)
 

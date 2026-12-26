@@ -71,7 +71,7 @@ def add_workflow_commands(subparsers: Any) -> None:
                             help="Use another setting for this run; the document stays as it is")
     run.add_argument("--save", action="append", default=[], dest="saves", metavar="NODE[.OUTPUT]=PATH",
                      help="Write a result to this path, over an earlier file, and run only what it needs. Frames go "
-                          "to a directory, or in one overview for an image file name. A .json path takes the report")
+                          "to a directory, .apng loop, .zip archive or image overview. A .json path takes the report")
     run.add_argument("--base-dir", type=Path, help=argparse.SUPPRESS)
     batch.set_defaults(run_id=None, base_dir=None, saves=[])
     run.add_argument("--run-id", help="Preassigned execution ID for a supervising caller")

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from PIL import Image
 from textual import events, on
 from textual.app import ComposeResult
@@ -9,7 +11,8 @@ from textual.message import Message
 from textual.widgets import Label, Select
 from textual_image.widget import HalfcellImage
 
-from aigen.workflow_artifacts import ImageCandidate
+from aigen.workflow_artifacts import ImageCandidate, ImageSequenceArtifact
+from aigen.workflow_frame_player import FramePlayer, FrameTrack
 from aigen.workflow_media_results import MediaCandidate
 
 
@@ -51,6 +54,13 @@ class ResultPreview(Container, can_focus=True):
         self.post_message(self.Highlighted(self.candidate, self.index, self.view_id))
 
 
+@dataclass(frozen=True)
+class InputPreview:
+    label: str
+    image: Image.Image | None
+    sequence: ImageSequenceArtifact | None = None
+
+
 class ResultComparison(Container):
     """Keep the chosen output identifiable when viewing or comparing its inputs."""
 
@@ -69,7 +79,9 @@ class ResultComparison(Container):
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
-        self._inputs: list[tuple[str, Image.Image | None]] = []
+        self._inputs: list[InputPreview] = []
+        self._output_track: FrameTrack | None = None
+        self.player = FramePlayer()
         self._mode = 'output'
         self._wide: bool | None = None
 
@@ -89,6 +101,7 @@ class ResultComparison(Container):
                 with Container(classes='result-image-frame'):
                     yield HalfcellImage(id='result-output-image')
                     yield Label('No output selected', id='result-output-empty', classes='result-image-empty', markup=False)
+        yield self.player
 
     def on_mount(self) -> None:
         self.clear()
@@ -112,6 +125,26 @@ class ResultComparison(Container):
         self.query_one('#result-inputs').display = mode in ('input', 'compare')
         self.query_one('#result-output').display = mode in ('output', 'compare')
         self.query_one('#result-input-choice').display = mode in ('input', 'compare') and bool(self._inputs)
+        self._bind_player()
+
+    def _bind_player(self) -> None:
+        mode = self.query_one('#result-view-mode', Select).value
+        choice = self.query_one('#result-input-choice', Select).value
+        tracks = []
+        if mode != 'input' and self._output_track is not None:
+            tracks.append(self._output_track)
+        if mode != 'output' and isinstance(choice, int):
+            item = self._inputs[choice]
+            source = item.sequence
+            title = self.query_one('#result-inputs .result-image-title', Label)
+            if source is not None and tracks and len(source.paths) != len(tracks[0].frames.paths):
+                title.update(f'Input · frame 1 of {len(source.paths)} (different length)')
+                self._show_image('input', item.image, item.label)
+            else:
+                title.update('Input')
+                if source is not None:
+                    tracks.append(FrameTrack(self.query_one('#result-input-image', HalfcellImage), source, item.image))
+        self.player.set_tracks(tuple(tracks))
 
     @on(Select.Changed, '#result-view-mode')
     def mode_changed(self, event: Select.Changed) -> None:
@@ -122,27 +155,32 @@ class ResultComparison(Container):
     @on(Select.Changed, '#result-input-choice')
     def input_changed(self, event: Select.Changed) -> None:
         if isinstance(event.value, int) and event.value < len(self._inputs):
-            label, preview = self._inputs[event.value]
-            self._show_image('input', preview, label)
+            preview = self._inputs[event.value]
+            self._show_image('input', preview.image, preview.label)
+            self._bind_player()
 
-    def set_inputs(self, inputs: list[tuple[str, Image.Image | None]]) -> None:
+    def set_inputs(self, inputs: list[InputPreview]) -> None:
         self._inputs = inputs
         selector = self.query_one('#result-input-choice', Select)
         previous = selector.value
         with selector.prevent(Select.Changed):
-            selector.set_options((f'{index + 1}. {label}', index) for index, (label, _) in enumerate(inputs))
+            selector.set_options((f'{index + 1}. {item.label}', index) for index, item in enumerate(inputs))
             selector.value = previous if isinstance(previous, int) and previous < len(inputs) else (0 if inputs else Select.NULL)
         if inputs:
-            label, preview = inputs[selector.value]
-            self._show_image('input', preview, label)
+            preview = inputs[selector.value]
+            self._show_image('input', preview.image, preview.label)
         else:
             self._show_image('input', None, 'No recorded input')
         self._layout()
 
-    def set_output(self, preview: Image.Image | None, label: str) -> None:
+    def set_output(self, preview: Image.Image | None, label: str, sequence: ImageSequenceArtifact | None = None) -> None:
+        self._output_track = (FrameTrack(self.query_one('#result-output-image', HalfcellImage), sequence, preview)
+                              if sequence is not None and preview is not None else None)
         self._show_image('output', preview, label)
+        self._bind_player()
 
     def clear(self) -> None:
+        self._output_track = None
         self.set_inputs([])
         self._show_image('output', None, 'No output selected')
 

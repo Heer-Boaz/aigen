@@ -15,11 +15,9 @@ The examples run locally without model downloads.
 | Two versions | [Compare two animations](../assets/workflows/animation-compare.json) | Point each image at a sheet. The sample aligns the second copy of the same sheet. For a direct A/B check connect Candidate frames straight to Compare frames. |
 | A folder | [Animation from individual frames](../assets/workflows/animation-directory.json) | Select your folder, file filter and column count. |
 
-Use **Run to here** to inspect a stage in isolation. **Results → Export**
-saves a sequence as a ZIP with numbered frames and `frames.json`. Export a
-packed sheet or report as PNG. You can connect **Extract video frames** to
-the same processing nodes. **Assemble video** uses frame timing and accepts
-equal, even dimensions. Choose a background for transparent frames.
+Use **Run to here** to inspect a stage in isolation. To see the animation,
+open **Results** on **Align and scale**. Use **Output sprite sheet** for a
+packed PNG and **Check loop seam** for the last-to-first comparison.
 
 Run the same graphs from the project root. Choose a new output directory
 for the last command to avoid replacing an existing file.
@@ -27,6 +25,7 @@ for the last command to avoid replacing an existing file.
 ```bash
 .venv/bin/aigen workflow new --template animation --output animation.json
 .venv/bin/aigen workflow run --input animation.json
+.venv/bin/aigen workflow run --input animation.json --save fit=loop.apng --save inspect=bounds.json
 .venv/bin/aigen workflow run --input assets/workflows/animation-compare.json
 .venv/bin/aigen workflow run --input assets/workflows/animation-directory.json \
   --input-dir assets/workflows/animation-input --target pack --output-dir out
@@ -34,6 +33,32 @@ for the last command to avoid replacing an existing file.
 
 Individual image paths resolve from the project root. Directory paths in a
 document resolve from its own folder. The CLI overrides leave the graph intact.
+
+## Play and export
+
+Open **Results** on a frame sequence. Use **Play** or Space in the player
+to play and pause. The speed control cycles through 1×, ½×, ¼× and 2×.
+Press Left or Right to step, or drag the marker to jump to a frame. The
+counter shows the frame number and its original duration in milliseconds.
+The terminal shows thumbnails and may skip frames to keep time. Step to
+see every frame, including short ones.
+
+At 100 columns of panel width, choose **Compare** to view input and output
+side by side. Sequences of the same length step together by frame number
+using output timing. For different lengths the input stays at frame 1.
+Choose **Input** to play it on its own.
+
+**Export** accepts two extensions for a sequence. Both work with `--save`.
+Playback speed has no effect on the files.
+
+* `.apng` writes a silent, repeating animated PNG at full resolution with
+  transparency and individual frame durations. It needs two or more timed
+  frames on one canvas. Use **Fit frames** to make their dimensions match.
+* `.zip` saves numbered originals, `frames.json` and any source audio file.
+
+Use **Extract video frames** for a video source. **Assemble video** uses
+the recorded timing and accepts equal, even dimensions. Choose a background
+for transparent frames when encoding video.
 
 ## Choose the right frame geometry
 

@@ -196,7 +196,9 @@ background color when encoded into H.264.
 **Results** shows measured dimensions, frame count, timing and audio alongside
 the original settings and logs. Video previews decode one poster frame;
 **Open original** opens the complete video. Exporting a video copies its
-original bytes. Exporting a frame sequence creates a ZIP with PNG frames,
+original bytes. Use the [frame player](animation.md#play-and-export) to step
+through sequences, compare input and output, or export a silent APNG loop.
+The default ZIP export contains the original frames,
 `frames.json` and its source audio container when present. After unpacking, the
 relative manifest paths can be passed directly to `video-postprocess assemble`.
 

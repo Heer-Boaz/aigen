@@ -8,6 +8,7 @@ from PIL import Image, ImageDraw
 from pydantic import ValidationError
 
 from aigen.artifact_actions import export_artifact
+from aigen.frame_export import export_frame_sequence
 from aigen.image_io import image_alpha, open_image
 from aigen.manifest_io import atomic_write_json
 from aigen.workflow_artifacts import (
@@ -90,6 +91,9 @@ def save_results(manifests: Mapping[str, Path], saves: Sequence[tuple[NodePortRe
         if isinstance(artifact, ImageBatchArtifact):
             files = {name: Path(image.path) for name, image in artifact.images.items()}
         elif isinstance(artifact, ImageSequenceArtifact):
+            if path.suffix.lower() in (".apng", ".zip"):
+                export_frame_sequence(artifact, path, replace=True)
+                continue
             files = {f"{number}{Path(file).suffix}": Path(file) for number, file in enumerate(artifact.paths, 1)}
         else:
             raise ValueError(f"{port.node_id}.{port.port} is {artifact.type}, which is not a file")
