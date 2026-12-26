@@ -388,8 +388,9 @@ around it: a figure that walks out of the picture is lost.
 
 The prompt is one short movement, as in [AI prompting guidelines](AI-PROMPTING-GUIDELINES.md).
 Keep the 8 steps: with 4, quick arms and legs become transparent. A video takes
-some four minutes on 16 GB. Look at the frames before you go on. The figure
-stands still at first, and a model can invent something that was never there.
+some five minutes with 16 GB of video memory. Look at the frames before you go
+on. The figure stands still at first, and a model can invent something that was
+never there. Clothes that hide the legs give no walk.
 
 Then the video is a source like any sheet:
 
@@ -401,7 +402,7 @@ min_area = 5000                             # drops what lies beside the figure
 scale = 0.14
 anchor = "head"
 holds = "7"
-speed = -0.4
+speed = -0.33
 ```
 
 Choose the last frame just before the pose of the first one comes back. When
