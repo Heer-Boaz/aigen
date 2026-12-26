@@ -338,15 +338,19 @@ class InspectSpriteSheetConfig(WorkflowModel):
 
 class SplitSpriteSheetConfig(PackSpriteSheetConfig):
     rows: int = Field(default=3, gt=0)
+    cell_width: int = Field(default=0, ge=0)
+    cell_height: int = Field(default=0, ge=0)
     count: int = Field(default=0, ge=0)
     fps: int = Field(default=12, gt=0)
-    mode: Literal["grid", "components", "auto"] = "grid"
+    mode: Literal["grid", "components", "auto", "areas"] = "grid"
+    room: float = Field(default=0, ge=0, allow_inf_nan=False)
+    areas: str = ""
     threshold: int = Field(default=128, ge=1, le=255)
     min_area: int = Field(default=1, ge=1)
 
     @model_validator(mode="after")
     def validate_count(self) -> SplitSpriteSheetConfig:
-        if self.mode != "auto" and self.count > self.columns * self.rows:
+        if self.mode in ("grid", "components") and self.count > self.columns * self.rows:
             raise ValueError("Frame count exceeds the number of cells")
         return self
 
@@ -355,6 +359,7 @@ class FitFramesConfig(WorkflowModel):
     width: int = Field(default=160, ge=0)
     height: int = Field(default=128, ge=0)
     anchor: Literal["canvas", "center", "centroid", "bottom", "base"] = "canvas"
+    floor: bool = False
     resample: Literal["nearest", "box", "lanczos"] = "nearest"
     padding: int = Field(default=0, ge=0)
     base_rows: int = Field(default=4, gt=0)
@@ -417,6 +422,7 @@ class OverlayPartConfig(WorkflowModel):
 
 class TrimFramesConfig(WorkflowModel):
     pivot: Literal["bottom", "center"] = "bottom"
+    together: bool = False
 
 
 class PickFramesConfig(WorkflowModel):
@@ -761,6 +767,8 @@ def port_definitions_compatible(
 
 
 _IMAGE_OUTPUT = PortDefinition("image", (ArtifactType.IMAGE,), label="Image")
+# An image, or a sequence of one frame.
+_ONE_PICTURE = (ArtifactType.IMAGE, ArtifactType.IMAGE_SEQUENCE)
 _FRAMES_INPUT = PortDefinition("images", (ArtifactType.IMAGE_SEQUENCE,), required=True, label="Frames")
 _VIDEO_OUTPUT = PortDefinition("video", (ArtifactType.VIDEO,), label="Video")
 _SEQUENCE_OUTPUT = PortDefinition(
@@ -997,7 +1005,8 @@ NODE_DEFINITIONS = MappingProxyType(
         ),
         NodeKind.MATCH_FRAME_COLORS: NodeDefinition(
             kind=NodeKind.MATCH_FRAME_COLORS, label="Match frame colors",
-            inputs=(_FRAMES_INPUT, PortDefinition("reference", (ArtifactType.IMAGE,), required=True, label="Reference")),
+            inputs=(_FRAMES_INPUT, PortDefinition("reference", _ONE_PICTURE, required=True, label="Reference"),
+                    PortDefinition("measured", _ONE_PICTURE, label="Measured picture")),
             outputs=(_SEQUENCE_OUTPUT,),
         ),
         NodeKind.MAKE_PALETTE: NodeDefinition(
@@ -1013,7 +1022,7 @@ NODE_DEFINITIONS = MappingProxyType(
         ),
         NodeKind.OVERLAY_PART: NodeDefinition(
             kind=NodeKind.OVERLAY_PART, label="Overlay part",
-            inputs=(_FRAMES_INPUT, PortDefinition("part", (ArtifactType.IMAGE,), required=True, label="Part")),
+            inputs=(_FRAMES_INPUT, PortDefinition("part", _ONE_PICTURE, required=True, label="Part")),
             outputs=(_SEQUENCE_OUTPUT,),
         ),
         NodeKind.TRIM_FRAMES: NodeDefinition(

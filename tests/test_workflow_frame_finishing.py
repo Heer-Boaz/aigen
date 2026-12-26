@@ -10,14 +10,15 @@ from PIL import Image
 
 from aigen.frame_finishing import (
     PartPlacement, apply_palette, make_palette, overlay_part, palette_colors, parse_holds, parse_offsets,
-    parse_picks, parse_placements, room_for, scale_frame, trim_frame, turned_part,
+    parse_picks, parse_placements, room_for, scale_frame, trim_frame, trim_reach, turned_part,
 )
 from aigen.progress import SILENT_STATUS
+from aigen.sprite_sheets import split_sprite_sheet
 from aigen.workflow_batch import directory_names
 from aigen.workflow_commands import add_workflow_commands, run_workflow_command
 from aigen.workflow_document_io import load_workflow_document
 from aigen.workflow_execution import WorkflowExecutionError
-from aigen.workflow_graph import NodeKind
+from aigen.workflow_graph import NodeKind, SplitSpriteSheetConfig
 from aigen.workflow_node_help import describe_nodes
 from aigen.workflow_results import load_node_result
 from aigen.workflow_script import Flow, Step
@@ -70,16 +71,62 @@ class FrameFinishingTests(unittest.TestCase):
         self.assertEqual([held.getpixel((x, 9))[:3] for x in (8, 10)], [(0, 255, 0), (0, 0, 255)])
         self.assertEqual(held.getpixel((9, 8))[:3], (255, 0, 0))
 
+    def test_a_part_turns_around_its_grip_and_stays_on_it(self):
+        # A sword of 40 pixels, held at 4 pixels from its end.
+        sword = Image.new("RGBA", (60, 12))
+        sword.paste("red", (10, 4, 50, 8))
+        sword.paste("lime", (10, 4, 18, 8))
+        for size in ((41, 40), (60, 40)):
+            frame = Image.new("RGBA", size)
+            held = {}
+            for angle, mirror in ((0, False), (90, False), (180, False), (0, True)):
+                place = PartPlacement(2.5, 20.5, angle, False, mirror, at=(14, 6))
+                held[angle, mirror] = overlay_part(frame, turned_part(sword, place, 0.5, 0), place)
+            middle = size[0] // 2 + 2
+            self.assertEqual(held[0, False].getbbox(), (middle - 2, 19, middle + 18, 21))
+            self.assertEqual(held[90, False].getbbox(), (middle - 1, 2, middle + 1, 22))
+            self.assertEqual(held[180, False].getbbox(), (middle - 18, 19, middle + 2, 21))
+            self.assertEqual(held[0, True].tobytes(), held[180, False].tobytes())
+
+    def test_a_longer_reach_in_one_frame_leaves_the_others_as_they_are(self):
+        small, reaching = Image.new("RGBA", (40, 20)), Image.new("RGBA", (40, 20))
+        for sheet in (small, reaching):
+            sheet.paste("red", (8, 6, 13, 17))
+            sheet.paste("blue", (27, 5, 32, 17))
+        reaching.paste("blue", (17, 8, 27, 10))
+        first = {}
+        for room in (0, 0.25):
+            config = SplitSpriteSheetConfig(columns=2, rows=1, mode="components", room=room)
+            first[room] = [next(split_sprite_sheet(sheet, config)) for sheet in (small, reaching)]
+        self.assertEqual([frame.size for frame in first[0]], [(20, 20), (23, 20)])
+        self.assertEqual([frame.size for frame in first[0.25]], [(30, 30), (30, 30)])
+        self.assertEqual(first[0.25][0].tobytes(), first[0.25][1].tobytes())
+        cells = split_sprite_sheet(small, SplitSpriteSheetConfig(columns=3, rows=2, cell_width=12, cell_height=9, count=1))
+        self.assertEqual(next(cells).size, (12, 9))
+
+    def test_areas_cut_boxes_and_outlines_from_a_drawing(self):
+        drawing = Image.new("RGBA", (30, 20), (200, 0, 0, 255))
+        drawing.paste((0, 0, 200, 90), (0, 0, 4, 20))
+        box, outline = split_sprite_sheet(drawing, SplitSpriteSheetConfig(mode="areas", areas="2 1 12 9\n\n10 5 20 5 10 15"))
+        self.assertEqual((box.size, box.getbbox()), ((10, 8), (2, 0, 10, 8)))
+        self.assertEqual((outline.size, outline.getpixel((1, 1))[3], outline.getpixel((9, 9))[3]), ((11, 11), 255, 0))
+        for areas, message in (("", "a line per frame"), ("1 2 3", "three or more points"), ("5 5 5 9", "left top"),
+                               ("1 2 3 x", "whole numbers"), ("0 0 31 5", "sticks out")):
+            with self.subTest(areas=areas), self.assertRaisesRegex(ValueError, message):
+                list(split_sprite_sheet(drawing, SplitSpriteSheetConfig(mode="areas", areas=areas)))
+
     def test_frame_tables_name_the_line_that_is_wrong(self):
         self.assertEqual(parse_offsets("2 -3 4\n\n5 0 1"), {2: (-3, 4), 5: (0, 1)})
         self.assertEqual(parse_placements("1 1.5 20 -30 behind mirror")[1], PartPlacement(1.5, 20, -30, True, True))
         self.assertEqual(parse_placements("1 1 2 over 3 4 5 over 6 7 8 9")[1].over, ((3, 4, 5), (6, 7, 8, 9)))
+        self.assertEqual(parse_placements("1 1 2 at 3 4 over 5 6 7")[1], PartPlacement(1, 2, 0, False, False, ((5, 6, 7),), (3, 4)))
         self.assertEqual(parse_picks("1-3 2, 3-2"), (1, 2, 3, 2, 3, 2))
         self.assertEqual(parse_holds("3", 2), (3, 3))
         for parse, text, message in (
             (parse_offsets, "1 2", "Frame 1 needs"), (parse_offsets, "1 0 0\n1 1 1", "listed twice"),
             (parse_offsets, "4 0 0", "there are 3 frames"), (parse_placements, "2 1", "Frame 2 needs"),
-            (parse_placements, "2 1 2 3 4", "Frame 2 needs"), (parse_placements, "x 1 2", "frame number"),
+            (parse_placements, "2 1 2 3 4", "Frame 2 needs"),
+            (parse_placements, "2 1 2 at 3", "Frame 2 needs"), (parse_placements, "2 1 2 at 3 4 at 5 6", "Frame 2 needs"), (parse_placements, "x 1 2", "frame number"),
             (parse_holds, "1, 2", "2 holds for 3 frames"), (parse_holds, "1 0 2", "positive"),
         ):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, message):
@@ -89,9 +136,10 @@ class FrameFinishingTests(unittest.TestCase):
     def test_trimming_keeps_the_pivot_in_the_middle(self):
         frame = Image.new("RGBA", (20, 10))
         frame.paste("red", (9, 3, 14, 8))
-        self.assertEqual(trim_frame(frame, "bottom").size, (8, 7))
-        self.assertEqual(trim_frame(frame, "bottom").getpixel((3, 0))[3], 255)
-        self.assertEqual(trim_frame(frame, "center").size, (8, 6))
+        for pivot, size, box in (("bottom", (8, 7), (3, 0, 8, 5)), ("center", (8, 6), (3, 1, 8, 6))):
+            trimmed = trim_frame(frame, pivot, trim_reach(frame, pivot))
+            self.assertEqual((trimmed.size, trimmed.getbbox()), (size, box))
+        self.assertEqual(trim_frame(frame, "bottom", (6, 9)).getchannel("A").getbbox(), (5, 2, 10, 7))
 
     def test_directories_list_frames_in_numeric_order(self):
         directory = Path(self.enterContext(TemporaryDirectory()))
@@ -122,6 +170,12 @@ class FrameFinishingTests(unittest.TestCase):
             indexed = flow.add("apply-palette", f"{sheet}-indexed", images=frames, palette=palette)
             flow.add("export-frames", f"{sheet}-export", images=indexed, path=str(root / "game"),
                      filename=sheet + "_{number}@pivot=bottom")
+        # One frame can be the picture that others look at, and both sheets get the same change.
+        walk, jump = (Step(f"{sheet}-small", NodeKind.SCALE_FRAMES) for sheet in ("walk", "jump"))
+        like = flow.add("pick-frames", "like", images=jump, frames="2")
+        measured = flow.add("pick-frames", "measured", images=walk, frames="1")
+        flow.add("trim-frames", "same-size", together=True, images=flow.add(
+            "match-frame-colors", images=walk, reference=like, measured=measured, strength=1))
         timed = flow.add("time-frames", "time", images=Step("walk-indexed", NodeKind.APPLY_PALETTE), holds="3 5", repeat=2)
         flow.add("pick-frames", "picked", images=timed, frames="3-2 1")
 
@@ -148,6 +202,9 @@ class FrameFinishingTests(unittest.TestCase):
         picked = result.terminal_outputs["picked"]["images"]
         self.assertEqual((picked.timeline.durations, picked.timeline.pts), ((3, 5, 3), (0, 3, 8)))
         self.assertEqual([path[-11:] for path in picked.paths], [f"frame-{number}.png" for number in (1, 2, 1)])
+        colored = [Image.open(path) for path in result.terminal_outputs["same-size"]["images"].paths]
+        self.assertEqual([(frame.size, frame.getpixel((0, 6))) for frame in colored], [
+            ((4, 7), (0, 0, 128, 255)), ((4, 7), (0, 0, 128, 0))])
         with self.assertRaisesRegex(WorkflowExecutionError, "already exists"):
             run()
 
@@ -187,7 +244,7 @@ class FrameFinishingTests(unittest.TestCase):
 
     def test_every_node_can_be_described(self):
         self.assertEqual(len(describe_nodes(()).splitlines()), len(NodeKind))
-        self.assertIn("mode = 'grid'  (grid, components, auto)", describe_nodes(tuple(NodeKind)))
+        self.assertIn("mode = 'grid'  (grid, components, auto, areas)", describe_nodes(tuple(NodeKind)))
 
 
 if __name__ == "__main__":

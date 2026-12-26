@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from itertools import groupby
+import math
 import re
 
 import numpy as np
@@ -19,6 +19,8 @@ class PartPlacement:
     mirror: bool
     # What stays over the part: circles (x, y, radius) and boxes (left, top, right, bottom).
     over: tuple[tuple[float, ...], ...] = ()
+    # The point of the part that comes at x y, from the top left of its picture. Without it that is the middle.
+    at: tuple[int, int] | None = None
 
 
 def _numbered_lines(text: str, frames: int | None) -> dict[int, list[str]]:
@@ -51,20 +53,27 @@ def parse_offsets(text: str, frames: int | None = None) -> dict[int, tuple[int, 
 
 
 def parse_placements(text: str, frames: int | None = None) -> dict[int, PartPlacement]:
-    """Lines of `frame x y [angle] [behind] [mirror] [over x y radius] [over left top right bottom]`."""
+    """Lines of `frame x y [angle] [behind] [mirror] [at x y] [over x y radius] [over left top right bottom]`."""
     placements = {}
     for frame, values in _numbered_lines(text, frames).items():
         words = {value for value in values if value in ("behind", "mirror")}
-        own, *over = (tuple(group) for is_over, group in groupby(["", *values], lambda value: value == "over") if not is_over)
+        groups: list[tuple[str, list[float]]] = [("place", [])]
         try:
-            place = [float(value) for value in own[1:] if value not in words]
-            over = tuple(tuple(float(value) for value in area if value not in words) for area in over)
-            if (len(place) not in (2, 3) or any(len(area) not in (3, 4) for area in over)
-                    or values.count("over") != len(over) or not np.isfinite([*place, *sum(over, ())]).all()):
+            for value in values:
+                if value in ("at", "over"):
+                    groups.append((value, []))
+                elif value not in words:
+                    groups[-1][1].append(float(value))
+            (_, place), *others = groups
+            at = [numbers for word, numbers in others if word == "at"]
+            over = tuple(tuple(numbers) for word, numbers in others if word == "over")
+            if (len(place) not in (2, 3) or [len(point) for point in at] not in ([], [2]) or any(len(area) not in (3, 4) for area in over)
+                    or not np.isfinite([number for _, numbers in groups for number in numbers]).all()):
                 raise ValueError
         except ValueError:
-            raise ValueError(f"Frame {frame} needs: x y [angle] [behind] [mirror] [over x y radius]") from None
-        placements[frame] = PartPlacement(*place, *[0] * (3 - len(place)), "behind" in words, "mirror" in words, over)
+            raise ValueError(f"Frame {frame} needs: x y [angle] [behind] [mirror] [at x y] [over x y radius]") from None
+        point = (round(at[0][0]), round(at[0][1])) if at else None
+        placements[frame] = PartPlacement(*place, *[0] * (3 - len(place)), "behind" in words, "mirror" in words, over, point)
     return placements
 
 
@@ -100,12 +109,17 @@ def parse_picks(text: str, frames: int | None = None) -> tuple[int, ...]:
 
 
 def scale_frame(image: Image.Image, factor: float, sharpen: int, threshold: int) -> Image.Image:
+    size = max(1, round(image.width * factor)), max(1, round(image.height * factor))
+    return _averaged(image, size, (0, 0, *image.size), sharpen, threshold)
+
+
+def _averaged(image: Image.Image, size: tuple[int, int], box: tuple[float, float, float, float],
+              sharpen: int, threshold: int) -> Image.Image:
     """Average whole areas, without color from transparent pixels, and keep a hard edge."""
-    size = tuple(max(1, round(side * factor)) for side in image.size)
     pixels = np.asarray(image.convert("RGBA"), dtype=np.float32)
     alpha = pixels[..., 3:] / 255
     planes = np.moveaxis(np.concatenate([pixels[..., :3] * alpha, alpha], 2), 2, 0)
-    small = np.stack([np.asarray(Image.fromarray(plane).resize(size, Image.Resampling.BOX)) for plane in planes], 2)
+    small = np.stack([np.asarray(Image.fromarray(plane).resize(size, Image.Resampling.BOX, box)) for plane in planes], 2)
     color = small[..., :3] / np.maximum(small[..., 3:], 1e-6)
     result = np.concatenate([color, np.where(small[..., 3:] * 255 >= threshold - 0.5, 255, 0)], 2)
     scaled = Image.fromarray(np.clip(result + 0.5, 0, 255).astype(np.uint8))
@@ -127,19 +141,24 @@ def shift_frame(image: Image.Image, x: int, y: int, side: int = 0, above: int = 
     return result
 
 
-def trim_frame(image: Image.Image, pivot: str) -> Image.Image:
-    """Cut a frame close to its figure, with the pivot still in the middle of the bottom edge or of the frame."""
-    image = image.convert("RGBA")
+def trim_reach(image: Image.Image, pivot: str) -> tuple[int, int]:
+    """How far the figure goes sideways and up from the pivot, the middle of the bottom edge or of the frame."""
     box = image.getchannel("A").getbbox()
     if box is None:
-        raise ValueError("There are no visible pixels to trim to")
+        return 0, 0
     left, top, right, bottom = box
     x, y = image.width // 2, image.height // 2
-    half = max(x - left, right - x)
-    if pivot == "bottom":
-        return image.crop((x - half, top, x + half, image.height))
-    rise = max(y - top, bottom - y)
-    return image.crop((x - half, y - rise, x + half, y + rise))
+    return max(x - left, right - x), image.height - top if pivot == "bottom" else max(y - top, bottom - y)
+
+
+def trim_frame(image: Image.Image, pivot: str, reach: tuple[int, int]) -> Image.Image:
+    """Cut a frame at its reach, so that the pivot stays in the middle."""
+    half, rise = reach
+    if not half or not rise:
+        raise ValueError("There are no visible pixels to trim to")
+    x = image.width // 2
+    y, below = (image.height, 0) if pivot == "bottom" else (image.height // 2, rise)
+    return image.crop((x - half, y - rise, x + half, y + below))
 
 
 def _visible(image: Image.Image) -> np.ndarray:
@@ -213,14 +232,29 @@ def turned_part(part: Image.Image, place: PartPlacement, factor: float, sharpen:
     if box is None:
         raise ValueError("The part has no visible pixels")
     part = part.crop(box)
+    x, y = (place.at[0] - box[0], place.at[1] - box[1]) if place.at else (0, 0)
     if place.mirror:
-        part = ImageOps.mirror(part)
+        part, x = ImageOps.mirror(part), part.width - x
+    if place.at:
+        # Between the same pixels at every angle, or the part would shiver while it turns.
+        reach = math.hypot(max(x, part.width - x), max(y, part.height - y))
+        half = math.ceil(reach * factor)
+        middle = math.ceil(half / factor)
+        around = Image.new("RGBA", (2 * middle, 2 * middle))
+        around.paste(part, (middle - x, middle - y))
+        near, far = middle - half / factor, middle + half / factor
+        return _averaged(around.rotate(place.angle, Image.Resampling.BICUBIC), (2 * half, 2 * half),
+                         (near, near, far, far), sharpen, 128)
     return scale_frame(part.rotate(place.angle, Image.Resampling.BICUBIC, expand=True), factor, sharpen, 128)
 
 
 def part_corner(size: tuple[int, int], part: Image.Image, place: PartPlacement) -> tuple[int, int]:
-    """Places count from the middle of the bottom edge of the frame to the middle of the part."""
-    return round(size[0] / 2 + place.x - part.width / 2), round(size[1] - place.y - part.height / 2)
+    """Places count from the middle of the bottom edge of the frame to the middle of the part.
+
+    Halves round the same way on every canvas, and for a chosen point also at every size of the part."""
+    if place.at:
+        return size[0] // 2 + round(place.x) - part.width // 2, size[1] - round(place.y) - part.height // 2
+    return size[0] // 2 + round(place.x - part.width / 2), size[1] + round(-place.y - part.height / 2)
 
 
 def overlay_part(
@@ -235,7 +269,7 @@ def overlay_part(
     if place.over:
         mask = Image.new("L", image.size)
         draw = ImageDraw.Draw(mask)
-        middle, floor = image.width / 2, image.height
+        middle, floor = image.width // 2, image.height
         for area in place.over:
             if len(area) == 3:
                 x, y, radius = middle + area[0], floor - area[1], area[2]

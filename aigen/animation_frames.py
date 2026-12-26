@@ -52,12 +52,13 @@ class _Placement:
 
 
 def _placement(path: Path, config: FitFramesConfig) -> _Placement | None:
-    if config.anchor == "canvas":
+    if config.anchor == "canvas" and not config.floor:
         with Image.open(path) as source:
             w, h = oriented_image_size(source)
         return _Placement((0, 0, w, h), w // 2, h // 2)
 
     with open_image(path) as source:
+        width = source.width
         alpha = image_alpha(source)
         if alpha is None:
             bounds = AlphaBounds((0, 0, *source.size), (0, source.width))
@@ -66,11 +67,14 @@ def _placement(path: Path, config: FitFramesConfig) -> _Placement | None:
                                   centroid=config.anchor == "centroid")
     if bounds is None:
         return None
-    if bounds.centroid is not None:
-        return _Placement(bounds.box, *bounds.centroid)
     left, top, right, bottom = bounds.box
+    if config.anchor == "canvas":
+        return _Placement((0, 0, width, bottom), width // 2, bottom)
+    if bounds.centroid is not None:
+        x, y = bounds.centroid
+        return _Placement(bounds.box, x, bottom if config.floor else y)
     x = sum(bounds.base) // 2 if config.anchor == "base" else (left + right) // 2
-    y = (top + bottom) // 2 if config.anchor in ("center", "centroid") else bottom
+    y = (top + bottom) // 2 if config.anchor == "center" and not config.floor else bottom
     return _Placement(bounds.box, x, y)
 
 
@@ -90,7 +94,7 @@ def fit_frames(paths: Sequence[Path], config: FitFramesConfig) -> Iterator[Image
 
     # Integer pivots avoid a half-pixel translation when odd and even crops alternate.
     width = max(2 * left, 2 * right - 1)
-    bottom = config.anchor in ("bottom", "base")
+    bottom = config.floor or config.anchor in ("bottom", "base")
     height = up if bottom else max(2 * up, 2 * down - 1)
     origin = (width // 2, height if bottom else height // 2)
     padding = config.padding

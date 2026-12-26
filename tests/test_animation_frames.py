@@ -167,6 +167,21 @@ class AnimationFrameTests(unittest.TestCase):
                 result = fit_frames(paths, FitFramesConfig(width=0, height=0, anchor=anchor))
                 self.assertEqual([frame.getbbox() for frame in result], expected)
 
+    def test_floor_keeps_sideways_motion_or_balance_while_figures_stand(self):
+        frames = [Image.new("RGBA", (20, 20)) for _ in range(2)]
+        frames[0].paste("red", (2, 4, 6, 10))
+        frames[1].paste("red", (12, 8, 16, 17))
+        frames[1].paste("red", (16, 16, 20, 17))
+        paths = self.save(*frames)
+        for anchor, size, boxes in (
+            ("canvas", (20, 17), [(2, 11, 6, 17), (12, 8, 20, 17)]),
+            ("centroid", (11, 9), [(3, 3, 7, 9), (3, 0, 11, 9)]),
+        ):
+            with self.subTest(anchor=anchor):
+                result = list(fit_frames(paths, FitFramesConfig(width=0, height=0, anchor=anchor, floor=True)))
+                self.assertEqual([frame.size for frame in result], [size] * 2)
+                self.assertEqual([frame.getbbox() for frame in result], boxes)
+
     def test_indexed_alpha_and_premultiplication_before_hard_alpha(self):
         source = Image.new("P", (2, 1))
         source.putpalette([255, 0, 0, 0, 0, 255])

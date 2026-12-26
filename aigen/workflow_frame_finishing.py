@@ -12,15 +12,16 @@ from PIL import Image, ImageOps
 from aigen.artifact_actions import export_artifact
 from aigen.frame_finishing import (
     apply_palette, make_palette, match_frame_colors, overlay_part, palette_colors, parse_holds, parse_offsets,
-    parse_picks, parse_placements, part_corner, room_for, scale_frame, shift_frame, trim_frame, turned_part,
+    parse_picks, parse_placements, part_corner, room_for, scale_frame, shift_frame, trim_frame, trim_reach, turned_part,
 )
 from aigen.image_io import frame_size, open_image
 from aigen.media_timing import FrameTimeline
+from aigen.sprite_sheets import parse_areas
 from aigen.workflow_artifacts import ImageArtifact, ImageSequenceArtifact, WorkflowArtifact, one_artifact
 from aigen.workflow_cache import GeneratedNodeOutput
 from aigen.workflow_graph import (
     ApplyPaletteNode, ArtifactType, ExportFramesConfig, MakePaletteNode, MatchFrameColorsNode,
-    NudgeFramesNode, OverlayPartNode, PickFramesNode, ScaleFramesNode, TimeFramesNode, TrimFramesNode, WorkflowNode,
+    NudgeFramesNode, OverlayPartNode, PickFramesNode, ScaleFramesNode, SplitSpriteSheetNode, TimeFramesNode, TrimFramesNode, WorkflowNode,
 )
 
 
@@ -68,6 +69,8 @@ def check_frame_table(node: WorkflowNode) -> None:
         parse_picks(node.config.frames)
     elif isinstance(node, TimeFramesNode):
         parse_holds(node.config.holds)
+    elif isinstance(node, SplitSpriteSheetNode) and node.config.mode == "areas":
+        parse_areas(node.config.areas)
 
 
 def _arranged(images: ImageSequenceArtifact, numbers: Sequence[int], tick: Fraction,
@@ -124,11 +127,21 @@ def finish_frames(
         room = _room((frame.size, frame, offset) for frame, offset in shifted)
         finish = lambda number, frame: shift_frame(frame, *offsets.get(number, (0, 0)), *room)
     elif isinstance(node, TrimFramesNode):
-        finish = lambda number, frame: trim_frame(frame, node.config.pivot)
+        pivot = node.config.pivot
+        if node.config.together:
+            half, rise = zip(*(trim_reach(_load(path), pivot) for path in images.paths))
+            shared = max(half), max(rise)
+            finish = lambda number, frame: trim_frame(frame, pivot, shared)
+        else:
+            finish = lambda number, frame: trim_frame(frame, pivot, trim_reach(frame, pivot))
     elif isinstance(node, MatchFrameColorsNode):
-        if node.config.measure > count:
+        if "measured" in inputs:
+            measured = _one_path(inputs, "measured")
+        elif node.config.measure <= count:
+            measured = images.paths[node.config.measure - 1]
+        else:
             raise ValueError(f"There is no frame {node.config.measure} to measure, there are {count} frames")
-        table = match_frame_colors(_load(images.paths[node.config.measure - 1]), _load(_one_path(inputs, "reference")), node.config.strength)
+        table = match_frame_colors(_load(measured), _load(_one_path(inputs, "reference")), node.config.strength)
         finish = lambda number, frame: frame.point(table)
     elif isinstance(node, ApplyPaletteNode):
         colors = palette_colors(_load(_one_path(inputs, "palette")))
@@ -139,7 +152,7 @@ def finish_frames(
         rotations = {}
         parts = {}
         for number, place in placements.items():
-            transform = place.angle, place.mirror
+            transform = place.angle, place.mirror, place.at
             if transform not in rotations:
                 rotations[transform] = turned_part(part, place, node.config.factor, node.config.sharpen)
             parts[number] = rotations[transform]
@@ -172,4 +185,7 @@ def _paths(artifact: WorkflowArtifact) -> tuple[str, ...]:
 
 
 def _one_path(inputs: Mapping[str, Sequence[WorkflowArtifact]], port: str) -> str:
-    return one_artifact(inputs, port, ImageArtifact).path
+    paths = [path for artifact in inputs[port] for path in _paths(artifact)]
+    if len(paths) != 1:
+        raise ValueError(f"The {port} is one picture, not {len(paths)} frames. Choose one with Pick frames")
+    return paths[0]

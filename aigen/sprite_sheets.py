@@ -6,14 +6,18 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from aigen.image_io import open_image
 from aigen.sprite_regions import AlphaRegions, alpha_regions
 from aigen.workflow_graph import PackSpriteSheetConfig, SplitSpriteSheetConfig
 
 
-def _intervals(length: int, count: int, margin: int, spacing: int) -> list[tuple[int, int]]:
+def _intervals(length: int, count: int, margin: int, spacing: int, size: int) -> list[tuple[int, int]]:
+    if size:
+        if 2 * margin + count * size + (count - 1) * spacing > length:
+            raise ValueError(f"Cannot fit {count} cells of {size}px into {length}px with margin {margin} and spacing {spacing}")
+        return [(start, start + size) for start in range(margin, margin + count * (size + spacing), size + spacing)]
     available = length - 2 * margin - (count - 1) * spacing
     if available < count:
         raise ValueError(f"Cannot fit {count} cells into {length}px with margin {margin} and spacing {spacing}")
@@ -46,17 +50,55 @@ def _auto_frames(sheet: Image.Image, regions: AlphaRegions, expected: int) -> It
         yield frame
 
 
+def parse_areas(text: str) -> list[tuple[int, ...]]:
+    """Lines of `left top right bottom`, or of three or more points `x y` around an outline."""
+    areas = []
+    for line in filter(str.strip, text.splitlines()):
+        try:
+            area = tuple(map(int, line.split()))
+        except ValueError:
+            raise ValueError(f"An area has whole numbers: {line!r}") from None
+        if len(area) < 4 or len(area) % 2:
+            raise ValueError(f"An area needs left top right bottom, or three or more points x y: {line!r}")
+        if min(area) < 0 or len(area) == 4 and (area[0] >= area[2] or area[1] >= area[3]):
+            raise ValueError(f"An area runs from the left top to the right bottom, from 0: {line!r}")
+        areas.append(area)
+    if not areas:
+        raise ValueError("Areas needs a line per frame: left top right bottom")
+    return areas
+
+
+def _cut_areas(sheet: Image.Image, regions: AlphaRegions, areas: Sequence[tuple[int, ...]]) -> Iterator[Image.Image]:
+    pixels = np.where((regions.labels > 0)[..., None], np.asarray(sheet), 0)
+    for number, area in enumerate(areas, 1):
+        # An outline includes the pixels that it runs over.
+        box = area if len(area) == 4 else (min(area[::2]), min(area[1::2]), max(area[::2]) + 1, max(area[1::2]) + 1)
+        left, top, right, bottom = box
+        if right > sheet.width or bottom > sheet.height:
+            raise ValueError(f"Area {number} sticks out of the sheet of {sheet.width}x{sheet.height}")
+        frame = pixels[top:bottom, left:right]
+        if len(area) > 4:
+            outline = Image.new("1", (right - left, bottom - top))
+            ImageDraw.Draw(outline).polygon([(x - left, y - top) for x, y in zip(area[::2], area[1::2])], fill=1)
+            frame = np.where(np.asarray(outline)[..., None], frame, 0)
+        yield Image.fromarray(np.ascontiguousarray(frame, dtype=np.uint8))
+
+
 def split_sprite_sheet(sheet: Image.Image, config: SplitSpriteSheetConfig) -> Iterator[Image.Image]:
     """Keep local cell coordinates on a common canvas, even when a region crosses a grid line."""
     if sheet.mode != "RGBA":
         sheet = sheet.convert("RGBA")
     if config.mode != "grid":
-        regions = alpha_regions(np.asarray(sheet.getchannel("A")), config.threshold, config.min_area, config.margin)
+        regions = alpha_regions(np.asarray(sheet.getchannel("A")), config.threshold, config.min_area,
+                                0 if config.mode == "areas" else config.margin)
         if config.mode == "auto":
             yield from _auto_frames(sheet, regions, config.count)
             return
-    xs = _intervals(sheet.width, config.columns, config.margin, config.spacing)
-    ys = _intervals(sheet.height, config.rows, config.margin, config.spacing)
+        if config.mode == "areas":
+            yield from _cut_areas(sheet, regions, parse_areas(config.areas))
+            return
+    xs = _intervals(sheet.width, config.columns, config.margin, config.spacing, config.cell_width)
+    ys = _intervals(sheet.height, config.rows, config.margin, config.spacing, config.cell_height)
     width = max(end - start for start, end in xs)
     height = max(end - start for start, end in ys)
     count = config.count or config.columns * config.rows
@@ -77,7 +119,9 @@ def split_sprite_sheet(sheet: Image.Image, config: SplitSpriteSheetConfig) -> It
     vertical = [a[1] + b[0] for a, b in zip(xs, xs[1:])]
     horizontal = [a[1] + b[0] for a, b in zip(ys, ys[1:])]
     owner = np.zeros(len(regions.areas) + 1, dtype=np.int32)
-    left_pad = right_pad = top_pad = bottom_pad = 0
+    left_pad, top_pad = int(width * config.room), int(height * config.room)
+    right_pad = int(width * (1 + 2 * config.room)) - width - left_pad
+    bottom_pad = int(height * (1 + 2 * config.room)) - height - top_pad
     for region in regions.boxes():
         x, y = region.x, region.y
         row = bisect_right(horizontal, y.start + y.stop)

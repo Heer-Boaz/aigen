@@ -3,11 +3,11 @@
   "name": "Put a loose part on an animation",
   "nodes": [
     {"id": "cheer-sheet", "kind": "image-source", "title": "Victory sheet", "layout": {"x": 2, "y": 2}, "config": {"path": "../gamecart-2023/dev/masters/sint_victory_12_model.png"}},
-    {"id": "cheer-split", "kind": "split-sprite-sheet", "title": "Split victory", "layout": {"x": 44, "y": 2}, "config": {"columns": 4, "rows": 3, "mode": "components"}},
+    {"id": "cheer-split", "kind": "split-sprite-sheet", "title": "Split victory", "layout": {"x": 44, "y": 2}, "config": {"columns": 4, "rows": 3, "mode": "components", "room": 0.25}},
     {"id": "cheer-align", "kind": "fit-frames", "title": "Feet on one spot", "layout": {"x": 86, "y": 2}, "config": {"width": 0, "height": 0, "anchor": "base", "base_rows": 32, "threshold": 128}},
     {"id": "cheer-scale", "kind": "scale-frames", "title": "Game size", "layout": {"x": 128, "y": 2}, "config": {"factor": 0.32375}},
     {"id": "staff", "kind": "image-source", "title": "Staff", "layout": {"x": 128, "y": 14}, "config": {"path": "../gamecart-2023/dev/masters/sint_crozier_model.png"}},
-    {"id": "hold", "kind": "overlay-part", "title": "Put the staff in his hand", "layout": {"x": 170, "y": 2}, "config": {"placements": "1 -2.7 71.7 50 behind\n2 -11.2 63.5 30 behind\n3 -38.7 72 0 behind\n4 -42.9 72 0 behind\n5 -38.7 72 0 behind\n6 -40.1 72 0 behind\n7 -39.2 72 0 behind\n8 -40.4 72 0 behind\n9 -40.4 72 0 behind\n10 -40.4 72 0 behind\n11 -41.1 72 0 behind\n12 -41.7 72 0 behind", "factor": 0.068}},
+    {"id": "hold", "kind": "overlay-part", "title": "Put the staff in his hand", "layout": {"x": 170, "y": 2}, "config": {"placements": "1 0 70 50 at 354 1124 over 0 70 6.8\n2 -9.4 61.2 30 at 354 1033 over -9.4 61.2 6.8\n3 -38.2 80.6 0 at 354 922 over -38.2 80.6 6.8\n4 -42.5 81.2 0 at 354 922 over -42.5 81.2 6.8\n5 -38.2 81.2 0 at 354 922 over -38.2 81.2 6.8\n6 -39.6 81.2 0 at 354 922 over -39.6 81.2 6.8\n7 -38.8 81.2 0 at 354 922 over -38.8 81.2 6.8\n8 -40 81.2 0 at 354 922 over -40 81.2 6.8\n9 -40 81.2 0 at 354 922 over -40 81.2 6.8\n10 -40 81.2 0 at 354 922 over -40 81.2 6.8\n11 -40.6 81.2 0 at 354 922 over -40.6 81.2 6.8\n12 -41.2 81.2 0 at 354 922 over -41.2 81.2 6.8", "factor": 0.068}},
     {"id": "sheet", "kind": "pack-sprite-sheet", "title": "Overview", "layout": {"x": 212, "y": 2}, "config": {"columns": 4, "spacing": 4}}
   ],
   "connections": [

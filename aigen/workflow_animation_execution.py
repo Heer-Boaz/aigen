@@ -69,7 +69,7 @@ def execute_animation_node(
         with open_image(Path(source.path)) as sheet:
             if isinstance(node, SplitSpriteSheetNode):
                 config = node.config
-                count = config.count or (0 if config.mode == "auto" else config.columns * config.rows)
+                count = config.count or (config.columns * config.rows if config.mode in ("grid", "components") else 0)
                 return _save_frames(split_sprite_sheet(sheet, config), staging, count=count, fps=config.fps, progress=progress)
             progress.phase(node.title)
             result, report = inspect_sprite_sheet(sheet, node.config)

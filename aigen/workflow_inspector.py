@@ -369,11 +369,19 @@ def _visible_config_fields(node: WorkflowNode) -> tuple[str, ...]:
     if isinstance(node, SplitSpriteSheetNode):
         if node.config.mode == "grid":
             hidden.update(("threshold", "min_area"))
-        elif node.config.mode == "auto":
-            hidden.update(("columns", "rows", "spacing"))
+        elif node.config.mode in ("auto", "areas"):
+            hidden.update(("columns", "rows", "cell_width", "cell_height", "spacing"))
+        if node.config.mode != "components":
+            hidden.add("room")
+        if node.config.mode == "areas":
+            hidden.update(("count", "margin"))
+        else:
+            hidden.add("areas")
     if isinstance(node, FitFramesNode):
-        if node.config.anchor == "canvas":
+        if node.config.anchor == "canvas" and not node.config.floor:
             hidden.add("threshold")
+        if node.config.anchor in ("bottom", "base"):
+            hidden.add("floor")
         if node.config.anchor != "base":
             hidden.add("base_rows")
     if isinstance(node, CharacterEditNode) and node.config.backend == "flux2-klein":
@@ -400,9 +408,9 @@ def node_description(node: WorkflowNode) -> str:
     if isinstance(node, InspectSpriteSheetNode):
         return "See the numbered alpha regions that Auto would cut. Raise minimum area to exclude specks. Red boxes touch the border. Coordinates and pixel counts are in Results → Details."
     if isinstance(node, SplitSpriteSheetNode):
-        return "Read across, then down. Grid cuts exact cells. Components assigns alpha regions to cells, keeping overhangs. Auto centers one separate region per frame. Count 0 takes all. A positive count checks Auto or limits grid cells. Margin and spacing are in pixels."
+        return "Read across, then down. Grid cuts exact cells. Components assigns alpha regions to cells, keeping overhangs. Auto centers one separate region per frame. Areas cuts what you list, one line per frame: left top right bottom, or the points x y x y x y of an outline. Count 0 takes all. A positive count checks Auto or limits grid cells. Margin, spacing and cell size are in pixels; cell size 0 divides the sheet. Room is a part of a cell that Components keeps free on every side, so that a longer reach in one frame leaves the others as they are."
     if isinstance(node, FitFramesNode):
-        return "Use one scale. Canvas keeps motion. Center and bottom use visible bounds. Centroid balances visible pixels. Base centers the lowest visible rows. A zero axis is automatic. Set both to 0 for natural scale. Hard alpha 0 preserves soft edges."
+        return "Use one scale. Canvas keeps motion. Center and bottom use visible bounds. Centroid balances visible pixels. Base centers the lowest visible rows. Floor also puts each frame on its lowest visible pixel with canvas, center or centroid. A zero axis is automatic. Set both to 0 for natural scale. Hard alpha 0 preserves soft edges."
     if isinstance(node, PackSpriteSheetNode):
         return "Place equal-size frames in a transparent PNG. Margin surrounds the sheet and spacing separates cells. Use Fit frames first for mixed sizes."
     if isinstance(node, InspectFramesNode):
@@ -412,15 +420,15 @@ def node_description(node: WorkflowNode) -> str:
     if isinstance(node, NudgeFramesNode):
         return "Move single frames. One line per frame: number x y, in pixels to the right and down. Frames count from 1. Unlisted frames stay. When a figure sticks out, all frames grow at the sides and the top. The bottom edge is the floor and cuts off what comes below."
     if isinstance(node, MatchFrameColorsNode):
-        return "Bring the colors to those of the reference, channel by channel. The change is measured on one frame and is the same for all, so measure a frame that shows about the same as the reference."
+        return "Bring the colors to those of the reference, channel by channel. The change is measured on one frame and is the same for all, so measure a frame that shows about the same as the reference. A measured picture replaces that frame, for the same change on several sheets."
     if isinstance(node, MakePaletteNode):
         return "One palette for all connected images and frames. Bits per channel limits the colors to what a machine can show, such as 5 for 15-bit color. The result is a picture that can be exported and changed."
     if isinstance(node, ApplyPaletteNode):
         return "Write indexed PNG frames with the nearest colors of the palette picture (1–255 colors). Index 0 is transparent."
     if isinstance(node, OverlayPartNode):
-        return "Put a transparent part on single frames. One line per frame: number x y [angle] [behind] [mirror] [over x y radius]. The middle of the part comes x pixels right of the middle of the bottom edge and y above it. It turns counterclockwise at full size and is then scaled. Over keeps a circle of the figure in front, such as a fist, or with four numbers a box: left top right bottom. When a part sticks out, all frames grow at the sides and the top. The bottom edge is the floor and cuts off what comes below."
+        return "Put a transparent part on single frames. One line per frame: number x y [angle] [behind] [mirror] [at x y] [over x y radius]. The middle of the part comes x pixels right of the middle of the bottom edge and y above it. It turns counterclockwise at full size and is then scaled. At takes another point of the part instead of its middle, such as the grip of a sword: pixels from the top left of the part's own picture. Over keeps a circle of the figure in front, such as a fist, or with four numbers a box: left top right bottom. When a part sticks out, all frames grow at the sides and the top. The bottom edge is the floor and cuts off what comes below."
     if isinstance(node, TrimFramesNode):
-        return "Cut each frame close to its figure. The middle of the bottom edge, or of the frame, stays in the middle, so a game can draw every frame at the same place. Frames get different sizes."
+        return "Cut each frame close to its figure. The middle of the bottom edge, or of the frame, stays in the middle, so a game can draw every frame at the same place. Frames get different sizes, or one size with Together."
     if isinstance(node, PickFramesNode):
         return "Choose frames and their order, such as 1-4 8 1. A range may run back, such as 4-1. Frames keep the time that they stay. Audio is dropped."
     if isinstance(node, TimeFramesNode):

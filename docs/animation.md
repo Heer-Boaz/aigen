@@ -104,12 +104,23 @@ surrounds the sheet and spacing is the gap between cells, both in pixels.
   overhangs. Raise `min_area` to remove isolated specks. This assumes one
   pose per occupied cell and a transparent gap between neighboring poses.
   Touching poses cannot be separated by connectivity alone.
+  Set `room` for poses that you go on drawing. It keeps that part of a cell
+  free on every side, such as `0.25`. A longer reach in one frame then leaves
+  the pixels of all other frames as they are after scaling. The canvas still
+  grows when a pose needs more.
 * **Auto** cuts one region per frame on a common canvas centered on each
   region's bounds. It groups regions by vertical center, then sorts each
   row from left to right. Rows can have different lengths. Leave `count`
   at zero to accept every detected region, or enter the expected total to
   catch missing or extra frames. Use **Components** for poses made of
   detached parts and **Grid** when positions within cells carry motion.
+* **Areas** cuts what you list in `areas`, one line per frame and each in its
+  own size. Four numbers are a box, `left top right bottom`. Three or more
+  points `x y` are an outline, for a part of a drawing such as a hat. Alpha
+  below `threshold` and regions smaller than `min_area` drop out.
+
+`cell_width` and `cell_height` give the grid cells a size in pixels. What is
+left over stays at the right and the bottom. At 0 the cells divide the sheet.
 
 **Fit frames** registers the sequence on a common canvas before resizing it
 with one aspect-preserving scale. Shorter poses stay shorter. One zero axis
@@ -124,8 +135,12 @@ Padding is measured in output pixels on all four sides.
 | `bottom` | Align the bottom of the visible bounds and center their width. |
 | `base` | Align the bottom and center the span of the lowest `base_rows` source rows. Useful when a long overhang shifts the center of the whole pose. |
 
-For the four visible anchors, `threshold` determines the bounds. Empty
-frames keep their place. Use **nearest** for pixel art, **box** to average
+`floor` puts every frame on its lowest visible pixel and leaves the anchor
+the horizontal position. Use it with `canvas` for a jump that the game moves
+up itself, and with `centroid` for a body that falls or lies.
+
+For the four visible anchors and `floor`, `threshold` determines the bounds.
+Empty frames keep their place. Use **nearest** for pixel art, **box** to average
 areas when shrinking and **lanczos** for smooth resizing. A nonzero
 `hard_alpha` makes the resized alpha binary at the specified value.
 Zero preserves partial transparency.
@@ -172,16 +187,17 @@ These nodes take a frame sequence, for instance from **Split sprite sheet** or
 | --- | --- |
 | Scale frames (`scale-frames`) | One `factor` for all frames, averaged over whole areas. `sharpen` is a percentage, 0 for none. Alpha from `threshold` up becomes opaque, the rest transparent. `mirror` swaps left and right. A whole factor above 1 with `sharpen` 0 enlarges pixels. |
 | Nudge frames (`nudge-frames`) | `offsets`: a line `number x y` per frame, in pixels to the right and down. Frames grow as with **Overlay part**. |
-| Match frame colors (`match-frame-colors`) | Brings each channel to the distribution of the `reference` image, by `strength`. Measured on the frame `measure` and the same for all. |
-| Overlay part (`overlay-part`) | Puts the image `part` on frames. `placements`: a line `number x y [angle] [behind] [mirror] [over x y radius]` per frame. The middle of the part comes `x` right of the middle of the bottom edge and `y` above it. It turns counterclockwise at full size, then `factor` and `sharpen` apply. `over` keeps a circle of the figure in front of the part, such as a fist; four numbers are a box, `left top right bottom`. When a part sticks out, all frames grow equally at the sides and the top; the bottom edge is the floor and cuts off what comes below. |
-| Trim frames (`trim-frames`) | Cuts each frame close to its figure, with the `pivot` still in the middle. |
+| Match frame colors (`match-frame-colors`) | Brings each channel to the distribution of the `reference` image, by `strength`. Measured on the frame `measure` and the same for all. Connect a picture to `measured` to use that instead, for the same change on several sheets. |
+| Overlay part (`overlay-part`) | Puts the image `part` on frames. `placements`: a line `number x y [angle] [behind] [mirror] [at x y] [over x y radius]` per frame. The middle of the part comes `x` right of the middle of the bottom edge and `y` above it. It turns counterclockwise at full size, then `factor` and `sharpen` apply. `at` takes another point of the part than its middle, such as the grip of a staff, in pixels from the top left of its own picture. The part turns around that point, which stays on the same place between the pixels at every angle. `over` keeps a circle of the figure in front of the part, such as a fist; four numbers are a box, `left top right bottom`. When a part sticks out, all frames grow equally at the sides and the top; the bottom edge is the floor and cuts off what comes below. |
+| Trim frames (`trim-frames`) | Cuts each frame close to its figure, with the `pivot` still in the middle. With `together` all frames get one size. |
 | Make palette (`make-palette`) | One palette of at most `colors` for all connected frames and images. `bits` is what the machine has per channel. The output is a picture of the colors. |
 | Apply palette (`apply-palette`) | Writes indexed PNG frames with the colors of the `palette` picture. Index 0 is transparent. |
 | Pick frames (`pick-frames`) | `frames`: the chosen frames in their order, such as `1-4 8 1` or `4-1`. They keep the time that they stay. |
 | Time frames (`time-frames`) | `holds`: the ticks that each frame stays at `fps`, one number or one per frame. `repeat` plays the sequence more often. |
 | Export frames (`export-frames`) | Writes a file per frame. `{number}` counts from 1. The directory is relative to the workflow file. Existing files are protected, unless `replace` is on. |
 
-Frame numbers count from 1. The heads on two sheets are seldom equally large:
+`reference`, `measured` and `part` take an image or a sequence of one frame, for
+instance from **Pick frames**. Frame numbers count from 1. The heads on two sheets are seldom equally large:
 give each sheet its own **Scale frames** factor, and compare a frame of both.
 Align frames before scaling: with **Fit frames**, width and height 0 keep the size.
 
