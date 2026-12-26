@@ -22,7 +22,7 @@ from aigen.workflow_property_schema import primary_fields
 from aigen.workflow_graph import (
     AnimeGenI2VNode,
     FramePostprocessNode,
-    ImagesToFramesNode, SplitSpriteSheetNode, FitFramesNode,
+    ImagesToFramesNode, InspectSpriteSheetNode, SplitSpriteSheetNode, FitFramesNode,
     PackSpriteSheetNode, InspectFramesNode, CompareFramesNode,
     ScaleFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
     ApplyPaletteNode, OverlayPartNode, TrimFramesNode, PickFramesNode, TimeFramesNode, ExportFramesNode,
@@ -366,8 +366,11 @@ def _visible_config_fields(node: WorkflowNode) -> tuple[str, ...]:
     hidden: set[str] = set()
     if isinstance(node, ImageSourceNode) and node.config.mode == "file":
         hidden.add("filter")
-    if isinstance(node, SplitSpriteSheetNode) and node.config.mode == "grid":
-        hidden.update(("threshold", "min_area"))
+    if isinstance(node, SplitSpriteSheetNode):
+        if node.config.mode == "grid":
+            hidden.update(("threshold", "min_area"))
+        elif node.config.mode == "auto":
+            hidden.update(("columns", "rows", "spacing"))
     if isinstance(node, FitFramesNode):
         if node.config.anchor == "canvas":
             hidden.add("threshold")
@@ -394,10 +397,12 @@ def _visible_config_fields(node: WorkflowNode) -> tuple[str, ...]:
 def node_description(node: WorkflowNode) -> str:
     if isinstance(node, ImagesToFramesNode):
         return "Combine images in connection order at the selected FPS. Each directory contributes its files in filename order."
+    if isinstance(node, InspectSpriteSheetNode):
+        return "See the numbered alpha regions that Auto would cut. Raise minimum area to exclude specks. Red boxes touch the border. Coordinates and pixel counts are in Results → Details."
     if isinstance(node, SplitSpriteSheetNode):
-        return "Read left to right, then down. Count 0 uses all cells. Grid preserves cell pixels. Components assigns connected alpha regions by their centers, including overhangs. Margin and spacing are in pixels."
+        return "Read across, then down. Grid cuts exact cells. Components assigns alpha regions to cells, keeping overhangs. Auto centers one separate region per frame. Count 0 takes all. A positive count checks Auto or limits grid cells. Margin and spacing are in pixels."
     if isinstance(node, FitFramesNode):
-        return "Use one scale for the sequence. Canvas keeps motion. Center and bottom use visible bounds. Base centers the lowest visible rows. A zero axis is automatic. Set both to 0 to align at natural scale. Hard alpha 0 preserves soft edges."
+        return "Use one scale. Canvas keeps motion. Center and bottom use visible bounds. Centroid balances visible pixels. Base centers the lowest visible rows. A zero axis is automatic. Set both to 0 for natural scale. Hard alpha 0 preserves soft edges."
     if isinstance(node, PackSpriteSheetNode):
         return "Place equal-size frames in a transparent PNG. Margin surrounds the sheet and spacing separates cells. Use Fit frames first for mixed sizes."
     if isinstance(node, InspectFramesNode):

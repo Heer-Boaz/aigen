@@ -5,10 +5,11 @@ import unittest
 from PIL import Image
 
 from aigen.animation_frames import fit_frames
-from aigen.frame_reports import compare_frames, inspect_frames
+from aigen.frame_reports import compare_frames, inspect_frames, inspect_sprite_sheet
 from aigen.sprite_sheets import pack_sprite_sheet, split_sprite_sheet
 from aigen.workflow_graph import (
-    CompareFramesConfig, FitFramesConfig, InspectFramesConfig, PackSpriteSheetConfig, SplitSpriteSheetConfig,
+    CompareFramesConfig, FitFramesConfig, InspectFramesConfig, InspectSpriteSheetConfig,
+    PackSpriteSheetConfig, SplitSpriteSheetConfig,
 )
 
 
@@ -67,6 +68,65 @@ class AnimationFrameTests(unittest.TestCase):
         self.assertEqual(first.getpixel((12, 6)), (0, 0, 0, 0))
         with self.assertRaisesRegex(ValueError, "No component in frame"):
             list(split_sprite_sheet(Image.new("RGB", (20, 10), "white"), config))
+
+    def test_auto_and_inspection_share_row_order_margin_and_filtering(self):
+        sheet = Image.new("RGBA", (30, 20))
+        sheet.paste("red", (1, 3, 5, 9))
+        sheet.paste("green", (21, 1, 28, 8))
+        sheet.paste((50, 0, 0, 220), (9, 12, 14, 17))
+        sheet.paste("blue", (0, 0, 30, 1))
+        sheet.putpixel((5, 11), (0, 255, 0, 255))
+        settings = dict(min_area=2, margin=1)
+        _, report = inspect_sprite_sheet(sheet, InspectSpriteSheetConfig(**settings))
+        self.assertEqual(report["row_counts"], [2, 1])
+        self.assertEqual((report["ignored_regions"], report["edge_contacts"]), (1, 2))
+        self.assertEqual([r["bounds"] for r in report["regions"]],
+                         [(1, 3, 5, 9), (21, 1, 28, 8), (9, 12, 14, 17)])
+        config = SplitSpriteSheetConfig(mode="auto", columns=1, rows=1, count=3, **settings)
+        frames = list(split_sprite_sheet(sheet, config))
+        self.assertEqual(len(frames), 3)
+        for frame, region in zip(frames, report["regions"], strict=True):
+            self.assertEqual(frame.size, (7, 7))
+            self.assertEqual(frame.crop(frame.getbbox()).tobytes(), sheet.crop(region["bounds"]).tobytes())
+        with self.assertRaisesRegex(ValueError, "Expected 4 frames, found 3"):
+            list(split_sprite_sheet(sheet, config.model_copy(update={"count": 4})))
+
+    def test_auto_requires_visible_separated_regions_and_preserves_overlapping_bounds(self):
+        config = SplitSpriteSheetConfig(mode="auto")
+        for mode, message in (("RGB", "transparent gaps"), ("RGBA", "No visible regions")):
+            with self.assertRaisesRegex(ValueError, message):
+                list(split_sprite_sheet(Image.new(mode, (10, 10)), config))
+        sheet = Image.new("RGBA", (14, 12))
+        sheet.paste("red", (1, 1, 10, 3))
+        sheet.paste("red", (1, 3, 3, 10))
+        sheet.paste("blue", (5, 5, 13, 9))
+        first, second = split_sprite_sheet(sheet, config)
+        self.assertEqual(first.getpixel((6, 6)), (0, 0, 0, 0))
+        self.assertEqual(second.getpixel((4, 4)), (0, 0, 255, 255))
+
+    def test_centroid_keeps_mass_aligned_with_unequal_extents(self):
+        left = Image.new("RGBA", (16, 10))
+        left.paste("red", (1, 2, 5, 8))
+        left.paste("blue", (5, 5, 12, 6))
+        right = left.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+        paths = self.save(left, right, Image.new("RGBA", (8, 8)))
+        config = FitFramesConfig(width=0, height=0, anchor="centroid")
+        output = list(fit_frames(paths, config))
+        _, report = inspect_frames(self.save(*output), InspectFramesConfig())
+        centers = [item["centroid"] for item in report["frames"]]
+        self.assertEqual(centers[0], centers[1])
+        self.assertIsNone(centers[2])
+        self.assertNotEqual(report["frames"][0]["bounds"], report["frames"][1]["bounds"])
+
+    def test_baseline_drift_skips_empty_frames(self):
+        one = Image.new("RGBA", (15, 11))
+        two = one.copy()
+        one.paste("red", (1, 1, 4, 5))
+        two.paste("green", (5, 2, 9, 9))
+        paths = self.save(Image.new("RGBA", one.size), one, two)
+        _, report = inspect_frames(paths, InspectFramesConfig())
+        self.assertEqual(report["base_travel"], (4.5, 4))
+        self.assertEqual([i["base_offset"] for i in report["frames"]], [None, (0, 0), (4.5, 4)])
 
     def test_shared_scale_bottom_band_and_intentional_empty_frame(self):
         a = Image.new("RGBA", (18, 12))

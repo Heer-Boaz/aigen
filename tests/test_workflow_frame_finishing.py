@@ -187,7 +187,7 @@ class FrameFinishingTests(unittest.TestCase):
 
     def test_every_node_can_be_described(self):
         self.assertEqual(len(describe_nodes(()).splitlines()), len(NodeKind))
-        self.assertIn("mode = 'grid'  (grid, components)", describe_nodes(tuple(NodeKind)))
+        self.assertIn("mode = 'grid'  (grid, components, auto)", describe_nodes(tuple(NodeKind)))
 
 
 if __name__ == "__main__":

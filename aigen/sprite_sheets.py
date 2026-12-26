@@ -7,9 +7,9 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from scipy import ndimage
 
 from aigen.image_io import open_image
+from aigen.sprite_regions import AlphaRegions, alpha_regions
 from aigen.workflow_graph import PackSpriteSheetConfig, SplitSpriteSheetConfig
 
 
@@ -24,15 +24,42 @@ def _intervals(length: int, count: int, margin: int, spacing: int) -> list[tuple
     ]
 
 
+def _auto_frames(sheet: Image.Image, regions: AlphaRegions, expected: int) -> Iterator[Image.Image]:
+    count = len(regions.areas)
+    if not count:
+        raise ValueError("No visible regions. Lower the alpha threshold or minimum area")
+    if expected and count != expected:
+        raise ValueError(f"Expected {expected} frames, found {count} regions. Use Inspect sprite sheet to check "
+                         "the minimum area and alpha threshold, or use a grid for touching poses")
+    if count == 1 and regions.areas[0] == sheet.width * sheet.height:
+        raise ValueError("Auto needs transparent gaps. Use grid mode for an opaque sheet")
+    boxes = [region for row in regions.rows() for region in row]
+    width = max(r.x.stop - r.x.start for r in boxes)
+    height = max(r.y.stop - r.y.start for r in boxes)
+    pixels = np.asarray(sheet)
+    for region in boxes:
+        selection = region.y, region.x
+        mask = regions.labels[selection] == region.label
+        crop = Image.fromarray(np.where(mask[..., None], pixels[selection], 0))
+        frame = Image.new("RGBA", (width, height))
+        frame.paste(crop, (width // 2 - crop.width // 2, height // 2 - crop.height // 2))
+        yield frame
+
+
 def split_sprite_sheet(sheet: Image.Image, config: SplitSpriteSheetConfig) -> Iterator[Image.Image]:
     """Keep local cell coordinates on a common canvas, even when a region crosses a grid line."""
+    if sheet.mode != "RGBA":
+        sheet = sheet.convert("RGBA")
+    if config.mode != "grid":
+        regions = alpha_regions(np.asarray(sheet.getchannel("A")), config.threshold, config.min_area, config.margin)
+        if config.mode == "auto":
+            yield from _auto_frames(sheet, regions, config.count)
+            return
     xs = _intervals(sheet.width, config.columns, config.margin, config.spacing)
     ys = _intervals(sheet.height, config.rows, config.margin, config.spacing)
     width = max(end - start for start, end in xs)
     height = max(end - start for start, end in ys)
     count = config.count or config.columns * config.rows
-    if sheet.mode != "RGBA":
-        sheet = sheet.convert("RGBA")
     if config.mode == "grid":
         for index in range(count):
             row, col = divmod(index, config.columns)
@@ -46,27 +73,19 @@ def split_sprite_sheet(sheet: Image.Image, config: SplitSpriteSheetConfig) -> It
             yield frame
         return
 
-    alpha = np.asarray(sheet.getchannel("A"))
-    mask = alpha >= config.threshold
-    if config.margin:
-        mask[:config.margin] = mask[-config.margin:] = False
-        mask[:, :config.margin] = mask[:, -config.margin:] = False
-    labels, parts = ndimage.label(mask, structure=np.ones((3, 3), dtype=bool))
-    areas = np.bincount(labels.ravel()) if config.min_area > 1 else None
     # Compare doubled centers to doubled gutter midpoints, without rounding half pixels.
     vertical = [a[1] + b[0] for a, b in zip(xs, xs[1:])]
     horizontal = [a[1] + b[0] for a, b in zip(ys, ys[1:])]
-    owner = np.zeros(parts + 1, dtype=np.int32)
+    owner = np.zeros(len(regions.areas) + 1, dtype=np.int32)
     left_pad = right_pad = top_pad = bottom_pad = 0
-    for label, (y, x) in enumerate(ndimage.find_objects(labels, max_label=parts), 1):
-        if areas is not None and areas[label] < config.min_area:
-            continue
+    for region in regions.boxes():
+        x, y = region.x, region.y
         row = bisect_right(horizontal, y.start + y.stop)
         col = bisect_right(vertical, x.start + x.stop)
         index = row * config.columns + col
         if index >= count:
             continue
-        owner[label] = index + 1
+        owner[region.label] = index + 1
         left, top = xs[col][0], ys[row][0]
         left_pad = max(left_pad, left - x.start)
         right_pad = max(right_pad, x.stop - left - width)
@@ -81,7 +100,7 @@ def split_sprite_sheet(sheet: Image.Image, config: SplitSpriteSheetConfig) -> It
             "Use grid mode for touching poses or intentional empty cells."
         )
     # Lookup once per pixel, then visit only the expanded cell for each frame.
-    owners = owner[labels]
+    owners = owner[regions.labels]
     pixels = np.asarray(sheet)
     size = width + left_pad + right_pad, height + top_pad + bottom_pad
     for index in range(count):

@@ -6,12 +6,12 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
-from scipy import ndimage
 
 from aigen.animation_frames import alpha_bounds
 from aigen.image_dimensions import size_within_bounds
 from aigen.image_io import open_image
-from aigen.workflow_graph import CompareFramesConfig, InspectFramesConfig
+from aigen.sprite_regions import alpha_regions
+from aigen.workflow_graph import CompareFramesConfig, InspectFramesConfig, InspectSpriteSheetConfig
 
 
 _INK = "#e9f1fb"
@@ -52,25 +52,68 @@ def _preview(frame: Image.Image, size: tuple[int, int]) -> Image.Image:
     return preview
 
 
+def _edges(box: tuple[int, int, int, int], size: tuple[int, int], margin: int = 0) -> list[str]:
+    left, top, right, bottom = box
+    return [side for side, touched in (("left", left == margin), ("top", top == margin),
+            ("right", right == size[0] - margin), ("bottom", bottom == size[1] - margin)) if touched]
+
+
+def inspect_sprite_sheet(sheet: Image.Image, config: InspectSpriteSheetConfig) -> tuple[Image.Image, dict]:
+    """Number exactly the regions used by automatic cutting, including irregular rows."""
+    frame = sheet if sheet.mode == "RGBA" else sheet.convert("RGBA")
+    alpha = np.asarray(frame.getchannel("A"))
+    regions = alpha_regions(alpha, config.threshold, config.min_area, config.margin)
+    rows = regions.rows()
+    scale = max(1, min(8, 640 // frame.width))
+    width, height = frame.width * scale, frame.height * scale
+    image = Image.new("RGB", (max(480, width + 16), height + 72), "#101725")
+    draw = ImageDraw.Draw(image)
+    draw.font = ImageFont.load_default(size=13)
+    ox, oy = (image.width - width) // 2, 60
+    image.paste(_preview(frame, (width, height)), (ox, oy))
+    records = []
+    for row_number, row in enumerate(rows, 1):
+        for column, region in enumerate(row, 1):
+            number = len(records) + 1
+            edges = _edges(region.box, frame.size, config.margin)
+            records.append({"frame": number, "row": row_number, "column": column, "bounds": region.box,
+                            "visible_pixels": int(regions.areas[region.label - 1]), "edges": edges})
+            ink = _CORAL if edges else _CYAN
+            left, top, right, bottom = (v * scale for v in region.box)
+            x, y = ox + left, oy + top
+            draw.rectangle((x - 1, y - 1, ox + right, oy + bottom), outline=ink)
+            label = str(number)
+            tag_width = int(draw.textlength(label)) + 10
+            x = min(x - 1, image.width - tag_width - 1)
+            draw.rectangle((x, y - 16, x + tag_width, y - 1), fill=ink)
+            draw.text((x + 5, y - 16), label, fill="#101725")
+    contacts = sum(bool(item["edges"]) for item in records)
+    draw.text((12, 5), f"SHEET   {frame.width} x {frame.height}    /    Regions {len(records)}    /    Rows {len(rows)}", fill=_CYAN)
+    draw.text((12, 24), f"Alpha {config.threshold}    /    Min area {config.min_area}    /    Ignored {regions.ignored}"
+                        f"    /    Edge {contacts}", fill=_MUTED)
+    return image, {"size": frame.size, "regions": records, "row_counts": [len(row) for row in rows],
+                   "ignored_regions": regions.ignored, "edge_contacts": contacts,
+                   "partial_alpha_pixels": int(np.count_nonzero((alpha > 0) & (alpha < 255)))}
+
+
 def inspect_frames(paths: Sequence[Path], config: InspectFramesConfig) -> tuple[Image.Image, dict]:
     tile = config.tile_size
     width, height = max(204, tile + 16), tile + 72
     columns = min(config.columns, len(paths))
     sheet, draw = _grid(len(paths), columns, width, height)
     records = []
+    bases = []
     for i, path in enumerate(paths):
         frame = _read(path)
         alpha = np.asarray(frame.getchannel("A"))
-        labels, count = ndimage.label(alpha >= config.threshold, structure=np.ones((3, 3), dtype=bool))
-        sizes = np.bincount(labels.ravel(), minlength=count + 1)
-        keep = sizes >= config.min_area
-        keep[0] = False
-        regions = int(keep.sum())
-        bounds = alpha_bounds(keep[labels], config.base_rows)
+        parts = alpha_regions(alpha, config.threshold, config.min_area)
+        regions = len(parts.areas)
+        bounds = alpha_bounds(parts.labels, config.base_rows, centroid=True)
         record = {
-            "frame": i + 1, "size": frame.size, "regions": regions, "ignored_regions": count - regions,
-            "visible_pixels": int(sizes[keep].sum()), "partial_alpha_pixels": int(((alpha > 0) & (alpha < 255)).sum()),
-            "bounds": bounds.box if bounds else None, "base": bounds.base if bounds else None, "edges": [],
+            "frame": i + 1, "size": frame.size, "regions": regions, "ignored_regions": parts.ignored,
+            "visible_pixels": int(parts.areas.sum()), "partial_alpha_pixels": int(((alpha > 0) & (alpha < 255)).sum()),
+            "bounds": bounds.box if bounds else None, "base": bounds.base if bounds else None,
+            "centroid": bounds.centroid if bounds else None, "edges": [], "base_offset": None,
         }
         records.append(record)
         x, y = _card(draw, i, columns, width, height)
@@ -83,8 +126,7 @@ def inspect_frames(paths: Sequence[Path], config: InspectFramesConfig) -> tuple[
             continue
 
         l, t, r, b = bounds.box
-        edges = [edge for edge, hit in (("left", l == 0), ("top", t == 0),
-                                       ("right", r == frame.width), ("bottom", b == frame.height)) if hit]
+        edges = _edges(bounds.box, frame.size)
         record["edges"] = edges
         sx, sy = size[0] / frame.width, size[1] / frame.height
         x0, y0 = ox + int(l * sx), oy + int(t * sy)
@@ -92,6 +134,8 @@ def inspect_frames(paths: Sequence[Path], config: InspectFramesConfig) -> tuple[
         draw.rectangle((x0 - 1, y0 - 1, x1 + 1, y1 + 1), outline=_CORAL if edges else _CYAN)
         start, end = bounds.base
         center = (start + end) / 2
+        bases.append((center, b))
+        record["base_offset"] = (center - bases[0][0], b - bases[0][1])
         bx = ox + round(center * sx)
         draw.line((ox + int(start * sx), y1 + 2, ox + round(end * sx), y1 + 2), fill=_GOLD, width=2)
         draw.line((bx, y1 - 2, bx, y1 + 5), fill=_GOLD, width=2)
@@ -102,9 +146,12 @@ def inspect_frames(paths: Sequence[Path], config: InspectFramesConfig) -> tuple[
 
     empty = sum(item["bounds"] is None for item in records)
     edges = sum(bool(item["edges"]) for item in records)
-    draw.text((16, 6), f"FRAMES    {len(records)}", fill=_CYAN)
+    spread = tuple(max(axis) - min(axis) for axis in zip(*bases)) if bases else None
+    draw.text((10, 6), f"FRAMES    {len(records)}", fill=_CYAN)
+    if spread and sheet.width >= 350:
+        draw.text((sheet.width - 12, 6), f"Base travel    x {spread[0]:g}    y {spread[1]}", anchor="ra", fill=_GOLD)
     draw.text((16, 24), f"Empty {empty}    /    Edge {edges}    /    Alpha {config.threshold}", fill=_MUTED)
-    return sheet, {"frames": records, "empty": empty, "edge_contacts": edges}
+    return sheet, {"frames": records, "empty": empty, "edge_contacts": edges, "base_travel": spread}
 
 
 def _pairs(paths: Sequence[Path], reference: Sequence[Path] | None,
@@ -175,5 +222,9 @@ def compare_frames(paths: Sequence[Path], reference: Sequence[Path] | None,
             draw.text((x + width - 9, y + 6), "LOOP", anchor="ra", fill=_GOLD)
         draw.text((x + 9, y + tile + 32), f"{changed} px    /    MAE {mae:.3f}", fill=_MUTED)
     identical = sum(item["changed_pixels"] == 0 for item in records)
+    peak_pair = max(records, key=lambda pair: pair["mean_absolute_error"])
+    if sheet.width >= 500:
+        draw.text((sheet.width - 14, 6), f"Peak MAE    {peak_pair['from']} -> {peak_pair['to']}", anchor="ra", fill=_GOLD)
     draw.text((16, 24), f"Pairs {count}    /    Unchanged {identical}    /    Tol {config.tolerance}", fill=_MUTED)
-    return sheet, {"pairing": pairing, "pairs": records, "unchanged": identical, "tolerance": config.tolerance}
+    return sheet, {"pairing": pairing, "pairs": records, "unchanged": identical, "tolerance": config.tolerance,
+                   "peak_pair": (peak_pair["from"], peak_pair["to"])}

@@ -204,6 +204,7 @@ class _PendingNodeExecution:
 class _NodeOutcome:
     outputs: Mapping[str, WorkflowArtifact]
     cache_hit: NodeCacheHit | None = None
+    image_reports: dict[str, object] | None = None
 
 
 def execute_workflow(
@@ -557,10 +558,19 @@ def _map_images(
     groups: dict[tuple[str, str], list[_PendingNodeExecution]] = {}
     signatures: dict[str, str] = {}
     results: dict[str, ImageArtifact] = {}
+    reports: dict[str, object] = {}
     seen: set[str] = set()
 
+    def collect(hit: NodeCacheHit) -> None:
+        results[hit.signature] = cast(ImageArtifact, hit.outputs["image"])
+        if hit.details is not None:
+            measured = hit.details.measured_outputs.get("image", {})
+            if "report" in measured:
+                reports[hit.signature] = measured["report"]
+
     def completed(item: _PendingNodeExecution, outcome: _NodeOutcome) -> None:
-        results[item.signature] = cast(ImageArtifact, outcome.outputs["image"])
+        assert outcome.cache_hit is not None
+        collect(outcome.cache_hit)
 
     # All mapped branches share the same source order, even after an export renames files.
     streams = {port: tuple(iter(value.images.values()) if isinstance(value, ImageBatchArtifact)
@@ -574,7 +584,7 @@ def _map_images(
         seen.add(signature)
         hit = cache.lookup(signature, node_kind=node.kind, provenance=provenance)
         if hit is not None:
-            results[signature] = cast(ImageArtifact, hit.outputs["image"])
+            collect(hit)
             continue
         plan = _resolve_image_edit_plan(compiled, bound) if isinstance(node, ImageEditNode) else None
         item = _PendingNodeExecution(compiled, node, bound, signature, provenance, plan, index)
@@ -586,7 +596,8 @@ def _map_images(
         _execute_group(group, node_cache=cache, node_progress_sink=progress,
                        record_dir=record_dir, on_completed=completed)
     output = _image_batch({name: results[key] for name, key in signatures.items()})
-    return _NodeOutcome({"image": output}), "completed" if groups else "reused"
+    by_name = {name: reports[key] for name, key in signatures.items()} if reports else None
+    return _NodeOutcome({"image": output}, image_reports=by_name), "completed" if groups else "reused"
 
 
 def _next_execution_group(
@@ -966,6 +977,9 @@ def _source_outputs(
     return None
 
 
+_PIXEL_ONLY_NODES = (FramePixelTransform, CompareFramesNode, InspectFramesNode, PackSpriteSheetNode)
+
+
 def _node_signature(
     compiled_node: CompiledNode,
     inputs: Mapping[str, Sequence[WorkflowArtifact]],
@@ -973,7 +987,7 @@ def _node_signature(
     provenance: NodeExecutionProvenance,
 ) -> str:
     node = compiled_node.node
-    pixel_only = isinstance(node, (FramePixelTransform, CompareFramesNode, InspectFramesNode, PackSpriteSheetNode))
+    pixel_only = isinstance(node, _PIXEL_ONLY_NODES)
 
     def input_identity(artifact: WorkflowArtifact) -> NodeInputIdentity:
         identity = artifact.identity
@@ -1019,6 +1033,21 @@ def _write_node_manifest(
     final_outputs = dict(outcome.outputs)
     _validate_output_contract(node, final_outputs)
     manifest_path = run_dir / "nodes" / node.id / "result.json"
+    if outcome.cache_hit:
+        details = outcome.cache_hit.details
+        if status == "reused" and isinstance(node, _PIXEL_ONLY_NODES) and details is not None:
+            # Results plays the input too. Its timeline belongs to this run, even on a pixel cache hit.
+            details = details.model_copy(update={"inputs": {port: tuple(items) for port, items in inputs.items()}})
+    else:
+        measured = _measure_outputs(final_outputs)
+        if outcome.image_reports is not None:
+            measured["image"]["report"] = outcome.image_reports
+        details = NodeExecutionDetails(
+            completed_at=datetime.now(UTC).isoformat(),
+            effective_config=execution_config_payload(compiled_node.config),
+            inputs={port: tuple(artifacts) for port, artifacts in inputs.items()},
+            measured_outputs=measured,
+        )
     manifest = NodeResultManifest(
         node_id=node.id,
         node_kind=node.kind,
@@ -1028,18 +1057,14 @@ def _write_node_manifest(
         status=status,
         provenance=provenance,
         cache_manifest=outcome.cache_hit.manifest_path.as_posix() if outcome.cache_hit else None,
-        details=(outcome.cache_hit.details if outcome.cache_hit else NodeExecutionDetails(
-            completed_at=datetime.now(UTC).isoformat(),
-            effective_config=execution_config_payload(compiled_node.config),
-            inputs={port: tuple(artifacts) for port, artifacts in inputs.items()},
-            measured_outputs=_measure_outputs(final_outputs),
-        )),
+        details=details,
         image_origins=({"image": cast(CompiledImageSelectionConfig, compiled_node.config).reference}
                        if isinstance(node, ImageSelectionNode) else {}),
     )
     atomic_write_json(
         manifest_path,
         manifest.model_dump(mode="json"),
+        sort_keys=False,  # Image batches and their reports follow the source order.
     )
     return manifest_path
 

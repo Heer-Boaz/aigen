@@ -3,6 +3,7 @@
   "name": "Sprite animation",
   "nodes": [
     {"id": "sheet", "kind": "image-source", "title": "Sprite sheet", "layout": {"x": 2, "y": 14}, "config": {"path": "assets/workflows/animation-coin.png"}},
+    {"id": "regions", "kind": "inspect-sprite-sheet", "title": "Check cutting order", "layout": {"x": 44, "y": 2}, "config": {}},
     {"id": "split", "kind": "split-sprite-sheet", "title": "Split frames", "layout": {"x": 44, "y": 14}, "config": {"columns": 4, "rows": 3, "mode": "grid", "fps": 12}},
     {"id": "fit", "kind": "fit-frames", "title": "Align and scale", "layout": {"x": 86, "y": 14}, "config": {"width": 96, "height": 96, "anchor": "bottom", "padding": 9, "resample": "nearest"}},
     {"id": "inspect", "kind": "inspect-frames", "title": "Bounds and baseline", "layout": {"x": 128, "y": 2}, "config": {"columns": 4}},
@@ -10,6 +11,7 @@
     {"id": "compare", "kind": "compare-frames", "title": "Check loop seam", "layout": {"x": 128, "y": 26}, "config": {"pairing": "loop", "view": "difference"}}
   ],
   "connections": [
+    {"id": "sheet-regions", "source": {"node_id": "sheet", "port": "image"}, "target": {"node_id": "regions", "port": "image"}},
     {"id": "sheet-split", "source": {"node_id": "sheet", "port": "image"}, "target": {"node_id": "split", "port": "image"}},
     {"id": "split-fit", "source": {"node_id": "split", "port": "images"}, "target": {"node_id": "fit", "port": "images"}},
     {"id": "fit-inspect", "source": {"node_id": "fit", "port": "images"}, "target": {"node_id": "inspect", "port": "images"}},

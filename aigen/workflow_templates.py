@@ -39,7 +39,7 @@ from aigen.workflow_graph import (
     AnimeGenI2VConfig,
     AnimeGenI2VNode,
     ExtractVideoFramesNode,
-    ImagesToFramesNode, SplitSpriteSheetNode, FitFramesNode,
+    ImagesToFramesNode, InspectSpriteSheetNode, SplitSpriteSheetNode, FitFramesNode,
     PackSpriteSheetNode, InspectFramesNode, CompareFramesNode,
     ScaleFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
     ApplyPaletteNode, OverlayPartNode, TrimFramesNode, PickFramesNode, TimeFramesNode, ExportFramesNode,
@@ -142,6 +142,8 @@ def create_workflow_node(
             return ExtractVideoFramesNode(**common)
         case NodeKind.IMAGES_TO_FRAMES:
             return ImagesToFramesNode(**common)
+        case NodeKind.INSPECT_SPRITE_SHEET:
+            return InspectSpriteSheetNode(**common)
         case NodeKind.SPLIT_SPRITE_SHEET:
             return SplitSpriteSheetNode(**common)
         case NodeKind.FIT_FRAMES:

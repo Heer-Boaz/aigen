@@ -2,7 +2,8 @@
 
 Open **Workflows → New workflow → Sprite animation** and press **F5**.
 The included coin has twelve frames with deliberate shifts. Open **Results**
-on **Split frames** to inspect the input motion, then on **Align and scale**
+on **Check cutting order** to see a numbered map of the poses. Open it on
+**Split frames** to inspect the input motion, then on **Align and scale**
 to see the corrected sequence. The last three nodes produce an annotated
 overview, a clean transparent sheet and a comparison of every transition.
 The examples run locally without model downloads.
@@ -63,8 +64,26 @@ for transparent frames when encoding video.
 ## Choose the right frame geometry
 
 **Images to frames** turns ordered image connections and whole directories
-into one timed sequence. Each directory contributes its files in filename
-order. Use **Input order** on incoming wires to change the order of groups.
+into one timed sequence. Directory inputs use numeric order, so `frame2.png`
+precedes `frame10.png`. Use **Input order** on incoming wires to change the
+order of groups.
+
+**Inspect sprite sheet** shows the regions that **Auto** would cut. It
+numbers them in reading order. Red outlines mark contact with the sheet
+edge or margin. Use the same `threshold`, `min_area` and `margin` on both
+nodes. Try this before cutting a new sheet. For a directory each file gets
+its own image and its own entry in the JSON report.
+
+```bash
+.venv/bin/aigen workflow run --input animation.json --set sheet.path=poses.png \
+  --set regions.min_area=64 --save regions=order.png --save regions=order.json
+.venv/bin/aigen workflow run --input animation.json --set sheet.path=poses.png \
+  --set split.mode=auto --set split.min_area=64 --set split.count=12 \
+  --set fit.anchor=centroid --save fit=poses.apng --save compare=changes.png
+```
+
+In this example each pose occupies at least 64 connected pixels and the
+sheet has 12 poses. Adjust those values to your drawing.
 
 **Split sprite sheet** reads across each row from the top left. Set `count`
 to skip unused trailing cells or keep it at zero for the entire grid. Margin
@@ -79,6 +98,12 @@ surrounds the sheet and spacing is the gap between cells, both in pixels.
   overhangs. Raise `min_area` to remove isolated specks. This assumes one
   pose per occupied cell and a transparent gap between neighboring poses.
   Touching poses cannot be separated by connectivity alone.
+* **Auto** cuts one region per frame on a common canvas centered on each
+  region's bounds. It groups regions by vertical center, then sorts each
+  row from left to right. Rows can have different lengths. Leave `count`
+  at zero to accept every detected region, or enter the expected total to
+  catch missing or extra frames. Use **Components** for poses made of
+  detached parts and **Grid** when positions within cells carry motion.
 
 **Fit frames** registers the sequence on a common canvas before resizing it
 with one aspect-preserving scale. Shorter poses stay shorter. One zero axis
@@ -89,10 +114,11 @@ Padding is measured in output pixels on all four sides.
 | --- | --- |
 | `canvas` | Preserve travel, jumps and intentionally empty space. |
 | `center` | Center each frame's visible bounds. |
+| `centroid` | Balance all visible pixels equally. An extended limb or a thin attachment has less influence on the center. Useful for airborne poses. |
 | `bottom` | Align the bottom of the visible bounds and center their width. |
 | `base` | Align the bottom and center the span of the lowest `base_rows` source rows. Useful when a long overhang shifts the center of the whole pose. |
 
-For the three visible anchors, `threshold` determines the bounds. Empty
+For the four visible anchors, `threshold` determines the bounds. Empty
 frames keep their place. Use **nearest** for pixel art, **box** to average
 areas when shrinking and **lanczos** for smooth resizing. A nonzero
 `hard_alpha` makes the resized alpha binary at the specified value.
@@ -108,6 +134,10 @@ stay transparent. Use the same dimensions, margin and spacing to split it.
 and the lowest occupied band in gold. `min_area` filters regions in the
 measurements only. **EMPTY** indicates that no region meets the settings.
 With an unpadded frame, contact with the bottom edge can be intentional.
+The report includes the integer `centroid`, the offset of the base from
+the first visible frame (`base_offset`) and the full horizontal and vertical
+range of that base (`base_travel`). Empty frames are excluded from the range.
+These measurements describe pixels, so a change in posture can move the base.
 
 **Compare frames** shows A and B side by side, with an optional 50% overlay or
 heatmap. Compare adjacent frames, include the last-to-first transition with
@@ -119,7 +149,8 @@ The change count measures pixels whose largest absolute channel difference
 exceeds `tolerance` on a 0–255 scale. The heatmap uses the same threshold.
 MAE is the mean absolute error across all four premultiplied RGBA channels
 on the full canvas, independent of tolerance. Hidden RGB under zero alpha
-does not affect it. A large value can be intentional during a fast action.
+does not affect it. The `peak_pair` entry identifies the transition with
+the largest MAE. A large value can be intentional during a fast action.
 
 Open **Results → Details** for the measurements. The node's `result.json`
 contains them under `details.measured_outputs.image.report`. Frames are

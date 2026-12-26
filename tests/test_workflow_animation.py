@@ -41,10 +41,13 @@ class AnimationWorkflowTests(unittest.TestCase):
     def test_examples_are_runnable_and_have_distinct_new_history(self):
         graph = animation_workflow_template()
         self.assertNotEqual(graph.workflow_id, animation_workflow_template().workflow_id)
-        for kind in (NodeKind.SPLIT_SPRITE_SHEET, NodeKind.IMAGES_TO_FRAMES, NodeKind.PACK_SPRITE_SHEET,
+        for kind in (NodeKind.INSPECT_SPRITE_SHEET, NodeKind.SPLIT_SPRITE_SHEET,
+                     NodeKind.IMAGES_TO_FRAMES, NodeKind.PACK_SPRITE_SHEET,
                      NodeKind.FIT_FRAMES, NodeKind.INSPECT_FRAMES, NodeKind.COMPARE_FRAMES):
             self.assertIsInstance(create_workflow_node(kind), AnimationNode)
         run = self.execute(graph)
+        regions = load_node_result(run.node_manifests["regions"]).details.measured_outputs["image"]["report"]
+        self.assertEqual(regions["row_counts"], [4, 4, 4])
         with Image.open(run.terminal_outputs["pack"]["image"].path) as sheet:
             self.assertEqual(sheet.size, (384, 288))
             self.assertEqual(sheet.mode, "RGBA")
@@ -74,6 +77,9 @@ class AnimationWorkflowTests(unittest.TestCase):
         self.assertEqual(a.pixel_identity, b.pixel_identity)
         self.assertNotEqual(a.identity, b.identity)
         self.assertEqual((a.timeline.fps, b.timeline.fps), (12, 24))
+        for node in ("fit", "pack", "compare", "inspect"):
+            manifest = load_node_result(second.node_manifests[node])
+            self.assertEqual(manifest.details.inputs["images"][0].timeline.fps, 24)
         archive = export_media(b, self.root / "frames.zip")
         with ZipFile(archive) as data:
             manifest = json.loads(data.read("frames.json"))
@@ -83,6 +89,29 @@ class AnimationWorkflowTests(unittest.TestCase):
         third = self.execute(editor.document, ("compare",))
         self.assertEqual(load_node_result(third.node_manifests["fit"]).status, "reused")
         self.assertEqual(load_node_result(third.node_manifests["compare"]).status, "completed")
+
+    def test_auto_uses_detected_count_for_timing_and_batch_reports_keep_names(self):
+        editor = WorkflowEditBuffer(animation_workflow_template())
+        editor.update_node_config("split", "mode", "auto")
+        editor.update_node_config("split", "rows", 1)
+        result = self.execute(editor.document, ("split",))
+        frames = result.terminal_outputs["split"]["images"]
+        self.assertEqual(len(frames.paths), 12)
+        self.assertEqual(frames.timeline.duration, 1)
+        folder = self.root / "sheets"
+        folder.mkdir()
+        for name in ("sheet10.png", "sheet2.png"):
+            (folder / name).write_bytes((EXAMPLES / "animation-coin.png").read_bytes())
+        editor.update_node_config("sheet", "mode", "directory")
+        editor.update_node_config("sheet", "path", str(folder))
+        for status in ("completed", "reused"):
+            result = self.execute(editor.document, ("regions",))
+            manifest = load_node_result(result.node_manifests["regions"])
+            self.assertEqual(manifest.status, status)
+            self.assertEqual(list(manifest.outputs["image"].images), ["sheet2.png", "sheet10.png"])
+            reports = manifest.details.measured_outputs["image"]["report"]
+            self.assertEqual(reports["sheet2.png"]["row_counts"], [4, 4, 4])
+            self.assertEqual(reports["sheet10.png"], reports["sheet2.png"])
 
     def test_multiple_directories_follow_connection_order_and_collapse_to_one_export(self):
         sources = []

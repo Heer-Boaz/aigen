@@ -342,10 +342,10 @@ def compile_workflow(
             raise ValueError(f"{node.id} needs one reference image or sequence. Connect the directory via Images to frames")
         if batch_source and node_definition(node.kind).output("image") is None:
             raise ValueError(f"{node.id} requires a single image, received a directory")
-        if isinstance(node, AnimationNode):
-            names = (f"{node.id}.png",) if node_definition(node.kind).output("image") else ()
-        elif batch_source:
+        if batch_source:
             names = next(parent.image_names for parent in parents if parent.batch_source)
+        elif isinstance(node, AnimationNode):
+            names = (f"{node.id}.png",) if node_definition(node.kind).output("image") else ()
         elif isinstance(node, ColorTransferNode):
             names = compiled_nodes[node_incoming["target"][0].source.node_id].image_names
         else:

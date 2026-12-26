@@ -52,6 +52,7 @@ class NodeKind(StrEnum):
     VIDEO_CONTACT_SHEET = "video-contact-sheet"
     EXTRACT_VIDEO_FRAMES = "extract-video-frames"
     IMAGES_TO_FRAMES = "images-to-frames"
+    INSPECT_SPRITE_SHEET = "inspect-sprite-sheet"
     SPLIT_SPRITE_SHEET = "split-sprite-sheet"
     FIT_FRAMES = "fit-frames"
     PACK_SPRITE_SHEET = "pack-sprite-sheet"
@@ -329,17 +330,23 @@ class PackSpriteSheetConfig(WorkflowModel):
     spacing: int = Field(default=0, ge=0)
 
 
+class InspectSpriteSheetConfig(WorkflowModel):
+    threshold: int = Field(default=128, ge=1, le=255)
+    min_area: int = Field(default=1, ge=1)
+    margin: int = Field(default=0, ge=0)
+
+
 class SplitSpriteSheetConfig(PackSpriteSheetConfig):
     rows: int = Field(default=3, gt=0)
     count: int = Field(default=0, ge=0)
     fps: int = Field(default=12, gt=0)
-    mode: Literal["grid", "components"] = "grid"
+    mode: Literal["grid", "components", "auto"] = "grid"
     threshold: int = Field(default=128, ge=1, le=255)
     min_area: int = Field(default=1, ge=1)
 
     @model_validator(mode="after")
     def validate_count(self) -> SplitSpriteSheetConfig:
-        if self.count > self.columns * self.rows:
+        if self.mode != "auto" and self.count > self.columns * self.rows:
             raise ValueError("Frame count exceeds the number of cells")
         return self
 
@@ -347,7 +354,7 @@ class SplitSpriteSheetConfig(PackSpriteSheetConfig):
 class FitFramesConfig(WorkflowModel):
     width: int = Field(default=160, ge=0)
     height: int = Field(default=128, ge=0)
-    anchor: Literal["canvas", "center", "bottom", "base"] = "canvas"
+    anchor: Literal["canvas", "center", "centroid", "bottom", "base"] = "canvas"
     resample: Literal["nearest", "box", "lanczos"] = "nearest"
     padding: int = Field(default=0, ge=0)
     base_rows: int = Field(default=4, gt=0)
@@ -429,7 +436,7 @@ class ExportFramesConfig(WorkflowModel):
 
 
 AnimationConfig: TypeAlias = (
-    ImagesToFramesConfig | SplitSpriteSheetConfig | FitFramesConfig
+    ImagesToFramesConfig | InspectSpriteSheetConfig | SplitSpriteSheetConfig | FitFramesConfig
     | PackSpriteSheetConfig | InspectFramesConfig | CompareFramesConfig
     | ScaleFramesConfig | NudgeFramesConfig | MatchFrameColorsConfig | MakePaletteConfig
     | ApplyPaletteConfig | OverlayPartConfig | TrimFramesConfig | PickFramesConfig | TimeFramesConfig | ExportFramesConfig
@@ -575,6 +582,11 @@ class ImagesToFramesNode(WorkflowNodeBase):
     config: ImagesToFramesConfig = Field(default_factory=ImagesToFramesConfig)
 
 
+class InspectSpriteSheetNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.INSPECT_SPRITE_SHEET] = NodeKind.INSPECT_SPRITE_SHEET
+    config: InspectSpriteSheetConfig = Field(default_factory=InspectSpriteSheetConfig)
+
+
 class SplitSpriteSheetNode(WorkflowNodeBase):
     kind: Literal[NodeKind.SPLIT_SPRITE_SHEET] = NodeKind.SPLIT_SPRITE_SHEET
     config: SplitSpriteSheetConfig = Field(default_factory=SplitSpriteSheetConfig)
@@ -651,7 +663,7 @@ class ExportFramesNode(WorkflowNodeBase):
 
 
 AnimationNode: TypeAlias = (
-    ImagesToFramesNode | SplitSpriteSheetNode | FitFramesNode
+    ImagesToFramesNode | InspectSpriteSheetNode | SplitSpriteSheetNode | FitFramesNode
     | PackSpriteSheetNode | InspectFramesNode | CompareFramesNode
     | ScaleFramesNode | NudgeFramesNode | MatchFrameColorsNode | MakePaletteNode
     | ApplyPaletteNode | OverlayPartNode | TrimFramesNode | PickFramesNode | TimeFramesNode
@@ -946,6 +958,11 @@ NODE_DEFINITIONS = MappingProxyType(
             kind=NodeKind.IMAGES_TO_FRAMES, label="Images to frames",
             inputs=(PortDefinition("images", (ArtifactType.IMAGE,), required=True, multiple=True, label="Images"),),
             outputs=(_SEQUENCE_OUTPUT,),
+        ),
+        NodeKind.INSPECT_SPRITE_SHEET: NodeDefinition(
+            kind=NodeKind.INSPECT_SPRITE_SHEET, label="Inspect sprite sheet",
+            inputs=(PortDefinition("image", (ArtifactType.IMAGE,), required=True, label="Sheet"),),
+            outputs=(_IMAGE_OUTPUT,),
         ),
         NodeKind.SPLIT_SPRITE_SHEET: NodeDefinition(
             kind=NodeKind.SPLIT_SPRITE_SHEET, label="Split sprite sheet",

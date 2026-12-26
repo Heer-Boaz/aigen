@@ -361,6 +361,7 @@ class NodeCacheWrite:
         atomic_write_json(
             self.staging_dir / "result.json",
             manifest.model_dump(mode="json"),
+            sort_keys=False,  # Input batches retain their numeric frame order.
         )
 
         entry_dir = self.cache.entry_dir(self.signature)

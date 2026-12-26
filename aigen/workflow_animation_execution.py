@@ -8,7 +8,7 @@ from pathlib import Path
 from PIL import Image
 
 from aigen.animation_frames import fit_frames
-from aigen.frame_reports import compare_frames, inspect_frames
+from aigen.frame_reports import compare_frames, inspect_frames, inspect_sprite_sheet
 from aigen.image_io import open_image
 from aigen.media_timing import FrameTimeline
 from aigen.progress import StatusReporter
@@ -19,7 +19,7 @@ from aigen.workflow_artifacts import (
 from aigen.workflow_cache import GeneratedNodeOutput
 from aigen.workflow_graph import (
     AnimationNode, ArtifactType, CompareFramesNode, FitFramesNode, ImagesToFramesNode,
-    InspectFramesNode, PackSpriteSheetNode, SplitSpriteSheetNode,
+    InspectFramesNode, InspectSpriteSheetNode, PackSpriteSheetNode, SplitSpriteSheetNode,
 )
 
 
@@ -38,16 +38,22 @@ def _images(inputs: Sequence[WorkflowArtifact]) -> Iterator[Image.Image]:
 
 def _save_frames(frames: Iterable[Image.Image], directory: Path, *, count: int,
                  progress: StatusReporter, fps: int | None = None) -> dict[str, GeneratedNodeOutput]:
-    progress.begin(count, "Prepare animation frames")
+    if count:
+        progress.begin(count, "Prepare animation frames")
+    else:
+        progress.phase("Detect animation frames")
     paths = []
     for i, frame in enumerate(frames):
         path = directory / f"frame-{i:06d}.png"
         frame.save(path)
         paths.append(path)
-        progress.step(f"Saved frame {i + 1}/{count}")
+        if count:
+            progress.step(f"Saved frame {i + 1}/{count}")
+        else:
+            progress.phase(f"Saved frame {i + 1}")
     timeline = None
     if fps is not None:
-        timeline = FrameTimeline(time_base=Fraction(1, fps), pts=tuple(range(count)), durations=(1,) * count)
+        timeline = FrameTimeline(time_base=Fraction(1, fps), pts=tuple(range(len(paths))), durations=(1,) * len(paths))
     return {"images": GeneratedNodeOutput(ArtifactType.IMAGE_SEQUENCE, tuple(paths), timeline=timeline)}
 
 
@@ -58,25 +64,34 @@ def execute_animation_node(
         items = inputs["images"]
         count = sum(len(item.images) if isinstance(item, ImageBatchArtifact) else 1 for item in items)
         return _save_frames(_images(items), staging, count=count, fps=node.config.fps, progress=progress)
-    if isinstance(node, SplitSpriteSheetNode):
+    if isinstance(node, (SplitSpriteSheetNode, InspectSpriteSheetNode)):
         source = one_artifact(inputs, "image", ImageArtifact)
-        config = node.config
         with open_image(Path(source.path)) as sheet:
-            return _save_frames(split_sprite_sheet(sheet, config), staging, count=config.count or config.columns * config.rows,
-                                fps=config.fps, progress=progress)
+            if isinstance(node, SplitSpriteSheetNode):
+                config = node.config
+                count = config.count or (0 if config.mode == "auto" else config.columns * config.rows)
+                return _save_frames(split_sprite_sheet(sheet, config), staging, count=count, fps=config.fps, progress=progress)
+            progress.phase(node.title)
+            result, report = inspect_sprite_sheet(sheet, node.config)
+    else:
+        sequence = one_artifact(inputs, "images", ImageSequenceArtifact)
+        paths = tuple(map(Path, sequence.paths))
+        if isinstance(node, FitFramesNode):
+            return _save_frames(fit_frames(paths, node.config), staging, count=len(paths), progress=progress)
+        progress.phase(node.title)
+        result, report = _render_sequence(node, paths, inputs)
+    output = staging / f"{node.kind.value}.png"
+    result.save(output)
+    return {"image": GeneratedNodeOutput(ArtifactType.IMAGE, (output,), report=report)}
 
-    sequence = one_artifact(inputs, "images", ImageSequenceArtifact)
-    paths = tuple(map(Path, sequence.paths))
-    if isinstance(node, FitFramesNode):
-        return _save_frames(fit_frames(paths, node.config), staging, count=len(paths), progress=progress)
 
-    progress.phase(node.title)
-    report = None
+def _render_sequence(node: AnimationNode, paths: Sequence[Path], inputs: Mapping[str, Sequence[WorkflowArtifact]]
+                     ) -> tuple[Image.Image, dict | None]:
     if isinstance(node, PackSpriteSheetNode):
-        result = pack_sprite_sheet(paths, node.config)
-    elif isinstance(node, InspectFramesNode):
-        result, report = inspect_frames(paths, node.config)
-    elif isinstance(node, CompareFramesNode):
+        return pack_sprite_sheet(paths, node.config), None
+    if isinstance(node, InspectFramesNode):
+        return inspect_frames(paths, node.config)
+    if isinstance(node, CompareFramesNode):
         reference = None
         if "reference" in inputs:
             ref = inputs["reference"][0]
@@ -86,9 +101,5 @@ def execute_animation_node(
                 reference = tuple(map(Path, ref.paths))
             else:
                 raise TypeError(f"Unsupported frame reference: {ref.type}")
-        result, report = compare_frames(paths, reference, node.config)
-    else:
-        raise TypeError(f"Unsupported animation node: {node.kind}")
-    output = staging / f"{node.kind.value}.png"
-    result.save(output)
-    return {"image": GeneratedNodeOutput(ArtifactType.IMAGE, (output,), report=report)}
+        return compare_frames(paths, reference, node.config)
+    raise TypeError(f"Unsupported animation node: {node.kind}")

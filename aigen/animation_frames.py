@@ -18,19 +18,29 @@ from aigen.workflow_graph import FitFramesConfig
 class AlphaBounds:
     box: tuple[int, int, int, int]
     base: tuple[int, int]
+    centroid: tuple[int, int] | None = None
 
 
-def alpha_bounds(mask: np.ndarray, base_rows: int) -> AlphaBounds | None:
+def alpha_bounds(mask: np.ndarray, base_rows: int, *, centroid: bool = False) -> AlphaBounds | None:
     """Half-open pixel bounds and the horizontal span of the lowest occupied band."""
-    rows = np.flatnonzero(mask.any(axis=1))
+    y = np.count_nonzero(mask, axis=1) if centroid else mask.any(axis=1)
+    rows = np.flatnonzero(y)
     if not rows.size:
         return None
     top, bottom = int(rows[0]), int(rows[-1]) + 1
-    columns = np.flatnonzero(mask[top:bottom].any(axis=0))
+    occupied = mask[top:bottom]
+    x = np.count_nonzero(occupied, axis=0) if centroid else occupied.any(axis=0)
+    columns = np.flatnonzero(x)
     band = np.flatnonzero(mask[max(top, bottom - base_rows):bottom].any(axis=0))
+    center = None
+    if centroid:
+        # First moments of row/column counts need no full-size coordinate grids.
+        n = y.sum()
+        center = (int((np.arange(x.size) @ x + n // 2) // n), int((np.arange(y.size) @ y + n // 2) // n))
     return AlphaBounds(
         (int(columns[0]), top, int(columns[-1]) + 1, bottom),
         (int(band[0]), int(band[-1]) + 1),
+        center,
     )
 
 
@@ -52,12 +62,15 @@ def _placement(path: Path, config: FitFramesConfig) -> _Placement | None:
         if alpha is None:
             bounds = AlphaBounds((0, 0, *source.size), (0, source.width))
         else:
-            bounds = alpha_bounds(np.asarray(alpha) >= config.threshold, config.base_rows)
+            bounds = alpha_bounds(np.asarray(alpha) >= config.threshold, config.base_rows,
+                                  centroid=config.anchor == "centroid")
     if bounds is None:
         return None
+    if bounds.centroid is not None:
+        return _Placement(bounds.box, *bounds.centroid)
     left, top, right, bottom = bounds.box
     x = sum(bounds.base) // 2 if config.anchor == "base" else (left + right) // 2
-    y = (top + bottom) // 2 if config.anchor == "center" else bottom
+    y = (top + bottom) // 2 if config.anchor in ("center", "centroid") else bottom
     return _Placement(bounds.box, x, y)
 
 

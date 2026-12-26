@@ -83,7 +83,7 @@ def save_results(manifests: Mapping[str, Path], saves: Sequence[tuple[NodePortRe
         if path.suffix == ".json":
             measured = result.details.measured_outputs.get(port.port, {}) if result.details else {}
             path.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write_json(path, measured.get("report", measured))
+            atomic_write_json(path, measured.get("report", measured), sort_keys=False)
             continue
         if isinstance(artifact, (ImageArtifact, MaskArtifact, VideoArtifact)):
             export_artifact(Path(artifact.path), path, replace=True)
