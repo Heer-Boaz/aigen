@@ -37,7 +37,7 @@ code change is needed, the code is wrong.
 6. Never silently simplify or reinterpret the plan. If a real contradiction
    with the plan blocks implementation: stop and ask. A silent simplification
    counts as a failed task.
-7. Do not commit, revert or delete anything without explicit instruction.
+7. Clean-up, commit, and push
 
 ## Workflow for every change under `aigen/`
 
