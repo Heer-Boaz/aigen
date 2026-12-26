@@ -136,10 +136,12 @@ Padding is measured in output pixels on all four sides.
 | `base` | Align the bottom and center the span of the lowest `base_rows` source rows. Useful when a long overhang shifts the center of the whole pose. |
 | `top` | Align the top and center the pixels of the highest `base_rows` source rows, a head. Useful for a walk or a run whose poses were cut one by one: the head stays and the feet pass below it. |
 
-`floor` puts every frame on its lowest visible pixel and leaves the anchor
-the horizontal position. Use it with `canvas` for a jump that the game moves
-up itself, with `centroid` for a body that falls or lies, and with `top` for a
-walk.
+`floor` decides how high the frames are and leaves the anchor the horizontal
+position. `each` puts every frame on its own lowest visible pixel. Use it with
+`canvas` for a jump that the game moves up itself, with `centroid` for a body
+that falls or lies, and with `top` for a walk. `all` gives them one floor, the
+lowest pixel of all frames, so that they go up and down as they were drawn. Use
+it with `canvas` for a video of a figure that stays in its place.
 
 For the five visible anchors and `floor`, `threshold` determines the bounds.
 Empty frames keep their place. Use **nearest** for pixel art, **box** to average
@@ -213,7 +215,7 @@ flies or glows. It stays in the middle while frames grow and shrink.
 | Scale frames (`scale-frames`) | One `factor` for all frames, averaged over whole areas. `sharpen` is a percentage, 0 for none. Alpha from `threshold` up becomes opaque, the rest transparent. `mirror` swaps left and right. A whole factor above 1 with `sharpen` 0 enlarges pixels. `keep_pivot` is for frames that are already aligned, see below. |
 | Turn frames (`turn-frames`) | `turns`: a line `number angle` per frame, in degrees counterclockwise around the middle of the frame. Repeat a drawing with **Pick frames**, such as `1 1 1 1`, to turn it in steps. Do it at full size, before **Scale frames**. |
 | Nudge frames (`nudge-frames`) | `offsets`: a line `number x y` per frame, in pixels to the right and down. Frames grow as with **Overlay part**. |
-| Match frame colors (`match-frame-colors`) | Brings each channel to the distribution of the `reference` image, by `strength`. Measured on the frame `measure` and the same for all. Connect a picture to `measured` to use that instead, for the same change on several sheets. |
+| Match frame colors (`match-frame-colors`) | Brings each channel to the distribution of the `reference` image, by `strength`. Measured on the frame `measure` and the same for all, or at 0 on every frame by itself. `frames` limits it to some frames, such as `30-32`. Connect a picture to `measured` to use that instead, for the same change on several sheets. |
 | Overlay part (`overlay-part`) | Puts the image `part` on frames. `placements`: a line `number x y [angle] [behind] [mirror] [at x y] [over x y radius]` per frame. The middle of the part comes `x` right of the pivot and `y` above it. It turns counterclockwise at full size, then `factor` and `sharpen` apply. `at` takes another point of the part than its middle, such as the grip of a staff, in pixels from the top left of its own picture. The part turns around that point, which stays on the same place between the pixels at every angle. `over` keeps a circle of the figure in front of the part, such as a fist; four numbers are a box, `left top right bottom`. When a part sticks out, all frames grow equally around the pivot. With the pivot at the bottom that edge is the floor and cuts off what comes below. |
 | Trim frames (`trim-frames`) | Cuts each frame close to its figure, with the `pivot` still in the middle. With `together` all frames get one size. Indexed frames stay indexed. |
 | Make palette (`make-palette`) | One palette of at most `colors` for all connected frames and images. `bits` is what the machine has per channel. The output is a picture of the colors. |
@@ -343,10 +345,11 @@ each picture that needs one, with the number that is in its file name.
 | `turns` | Lines `number angle`: turns the drawing counterclockwise around the middle of its cell or area. |
 | `holds`, `speed` | The ticks that each picture stays, one number or one per picture, to play it. `speed` is how many finished pixels the game moves it per tick, to the right. |
 | `scale`, `mirror` | How large the figure is drawn here, and whether it looks the other way. |
-| `anchor` | What stays in the middle: the `feet`, the `head` for a walk whose poses were cut one by one, in the air the middle of the `cell`, or for a fall the middle of the `body`. `middle` is for what has no floor: the middle of its cell or area, in both directions. |
+| `anchor` | What stays in the middle: the `feet`, the `head` for a walk whose poses were cut one by one, in the air the middle of the `cell`, or for a fall the middle of the `body`. These put every picture on the floor. `place` keeps the figure where it is in its cell or video, up and down as well, with the lowest pixel of all pictures on the floor: for a video loop. `middle` is for what has no floor: the middle of its cell or area, in both directions. |
 | `offsets` | Lines `number x y`, or `1-4 x y` for several pictures: moves the figure to the right and down, to keep a head on its way when a foot goes out. Leave feet that stand still at zero, or they slide. |
 | `pivots` | Lines `number x y` in finished pixels: the pivot comes so far right of the feet. For a wide pose that would not fit; the game adds it back. |
 | `like`, `measure` | For a sheet in quite different colors: picture `measure` should look like the first one of that animation. |
+| `recolor` | Pictures that get the colors of the first one, such as `16` or `30-32`: a video model makes the last ones paler. |
 | `parts.NAME` | Lines `number x y [angle] [behind] [mirror] [at x y] [over ...]` as in **Overlay part**, from the middle of the feet and the lowest pixel, or from the `middle`. `offsets` do not change them. |
 
 `[variants.NAME]` takes the pictures of an animation again: `of`, `frames`, and `without` some parts.
@@ -412,15 +415,15 @@ frames = "1-32/2"                           # 16 of the 33 frames; the last one 
 min_area = 5000                             # drops what lies beside the figure
 grow = -1                                   # leaves no white edge
 scale = 0.22
-anchor = "head"
+anchor = "place"                            # it goes up and down as in the video
+recolor = "16"                              # the model makes its last four frames paler
 holds = "4 3 4 3 4 3 4 3 4 3 4 3 4 3 4 3"
 speed = -0.89
 ```
 
-`walk-footing` says how fast the game should move the figure. Skip the last
-frame but one: the model often makes it paler. A run needs 25 frames. A
-standing pose and one in full stride are not equally high, so compare the heads
-in `overview` when you choose `scale`.
+`walk-footing` says how fast the game should move the figure. A run needs 25
+frames. A standing pose and one in full stride are not equally high, so compare
+the heads in `overview` when you choose `scale`.
 
 Loading the model takes minutes and some 64 GB of RAM, a video of 33 frames
 little more than one minute with 16 GB of video memory. Videos with the same

@@ -21,12 +21,14 @@ from aigen.workflow_script import Flow, Step
 
 # What stays in the middle of the picture. On a floor: the feet, the head, the middle of the cell on the sheet, or that
 # of the body. A sheet that is cut around each pose has no cells, and a walk keeps its head there while the feet go by.
+# A video whose figure stays in its place moves up and down by itself, over one floor for all pictures.
 # What flies or glows has no floor and keeps the middle of its cell.
 ANCHORS = {
     "feet": {"anchor": "base"},
-    "head": {"anchor": "top", "floor": True},
-    "cell": {"anchor": "canvas", "floor": True},
-    "body": {"anchor": "centroid", "floor": True},
+    "head": {"anchor": "top", "floor": "each"},
+    "cell": {"anchor": "canvas", "floor": "each"},
+    "body": {"anchor": "centroid", "floor": "each"},
+    "place": {"anchor": "canvas", "floor": "all"},
     "middle": {"anchor": "canvas"},
 }
 
@@ -76,9 +78,10 @@ class Animation(Drawing):
     first: int = Field(default=1, ge=1)
     mirror: bool = False
     turns: str = ""
-    anchor: Literal["feet", "head", "cell", "body", "middle"] = "feet"
+    anchor: Literal["feet", "head", "cell", "body", "place", "middle"] = "feet"
     like: str = ""
     measure: int = Field(default=0, ge=0)
+    recolor: str = ""
     offsets: str = ""
     pivots: str = ""
     holds: str = "4"
@@ -217,6 +220,9 @@ def sprite_set_flow(path: Path) -> Flow:
             cells = flow.add("pick-frames", images=cells, frames=animation.frames)
         if animation.video or animation.background == "scene":
             cells = cut_out(cells, animation)
+        if animation.recolor:
+            cells = flow.add("match-frame-colors", images=cells, reference=flow.add("pick-frames", images=cells, frames="1"),
+                             strength=1, measure=0, frames=_picks(name, animation, animation.recolor))
         if animation.mirror:
             cells = flow.add("scale-frames", images=cells, factor=1, sharpen=0, mirror=True)
         if animation.turns:
@@ -288,6 +294,13 @@ def sprite_set_flow(path: Path) -> Flow:
 def _turns(name: str, animation: Animation) -> str:
     try:
         return "\n".join(f"{_number(animation, number)} {angle:g}" for number, angle in parse_turns(animation.turns).items())
+    except ValueError as error:
+        raise ValueError(f"{name}: {error}") from error
+
+
+def _picks(name: str, animation: Animation, text: str) -> str:
+    try:
+        return " ".join(str(_number(animation, number)) for number in parse_picks(text))
     except ValueError as error:
         raise ValueError(f"{name}: {error}") from error
 

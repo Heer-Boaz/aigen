@@ -369,7 +369,7 @@ class FitFramesConfig(WorkflowModel):
     width: int = Field(default=160, ge=0)
     height: int = Field(default=128, ge=0)
     anchor: Literal["canvas", "center", "centroid", "bottom", "base", "top"] = "canvas"
-    floor: bool = False
+    floor: Literal["none", "each", "all"] = "none"
     resample: Literal["nearest", "box", "lanczos"] = "nearest"
     padding: int = Field(default=0, ge=0)
     base_rows: int = Field(default=4, gt=0)
@@ -442,7 +442,8 @@ class NudgeFramesConfig(WorkflowModel):
 
 class MatchFrameColorsConfig(WorkflowModel):
     strength: float = Field(default=0.5, ge=0, le=1)
-    measure: int = Field(default=1, gt=0)
+    measure: int = Field(default=1, ge=0)
+    frames: str = ""
 
 
 class MakePaletteConfig(WorkflowModel):

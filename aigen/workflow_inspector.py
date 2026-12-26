@@ -378,7 +378,7 @@ def _visible_config_fields(node: WorkflowNode) -> tuple[str, ...]:
         else:
             hidden.add("areas")
     if isinstance(node, FitFramesNode):
-        if node.config.anchor == "canvas" and not node.config.floor:
+        if node.config.anchor == "canvas" and node.config.floor == "none":
             hidden.add("threshold")
         if node.config.anchor in ("bottom", "base"):
             hidden.add("floor")
@@ -412,7 +412,7 @@ def node_description(node: WorkflowNode) -> str:
     if isinstance(node, SplitSpriteSheetNode):
         return "Read across, then down. Grid cuts exact cells. Components assigns alpha regions to cells, keeping overhangs. Auto centers one separate region per frame. Areas cuts what you list, one line per frame: left top right bottom, or the points x y x y x y of an outline. Count 0 takes all. A positive count checks Auto or limits grid cells. Margin, spacing and cell size are in pixels; cell size 0 divides the sheet. Room is a part of a cell that Components keeps free on every side, so that a longer reach in one frame leaves the others as they are."
     if isinstance(node, FitFramesNode):
-        return "Use one scale. Canvas keeps motion. Center and bottom use visible bounds. Centroid balances visible pixels. Base centers the lowest visible rows, and Top the highest, by all their pixels: a head. Base rows is how many. Floor also puts each frame on its lowest visible pixel with canvas, center, centroid or top. A zero axis is automatic. Set both to 0 for natural scale. Hard alpha 0 preserves soft edges."
+        return "Use one scale. Canvas keeps motion. Center and bottom use visible bounds. Centroid balances visible pixels. Base centers the lowest visible rows, and Top the highest, by all their pixels: a head. Base rows is how many. Floor each also puts every frame on its own lowest visible pixel with canvas, center, centroid or top. Floor all puts them on the lowest pixel of all frames together, so that they go up and down as drawn. A zero axis is automatic. Set both to 0 for natural scale. Hard alpha 0 preserves soft edges."
     if isinstance(node, PackSpriteSheetNode):
         return "Place equal-size frames in a transparent PNG. Margin surrounds the sheet and spacing separates cells. Use Fit frames first for mixed sizes."
     if isinstance(node, InspectFramesNode):
@@ -430,7 +430,7 @@ def node_description(node: WorkflowNode) -> str:
     if isinstance(node, NudgeFramesNode):
         return "Move single frames. One line per frame: number x y, in pixels to the right and down. Frames count from 1. Unlisted frames stay. When a figure sticks out, all frames grow around the pivot. With the pivot at the bottom that edge is the floor and cuts off what comes below."
     if isinstance(node, MatchFrameColorsNode):
-        return "Bring the colors to those of the reference, channel by channel. The change is measured on one frame and is the same for all, so measure a frame that shows about the same as the reference. A measured picture replaces that frame, for the same change on several sheets."
+        return "Bring the colors to those of the reference, channel by channel. The change is measured on one frame and is the same for all, so measure a frame that shows about the same as the reference. A measured picture replaces that frame, for the same change on several sheets. Measure 0 measures every frame by itself. Frames limits the change to some, such as 30-32; empty is all."
     if isinstance(node, MakePaletteNode):
         return "One palette for all connected images and frames. Bits per channel limits the colors to what a machine can show, such as 5 for 15-bit color. The result is a picture that can be exported and changed."
     if isinstance(node, ApplyPaletteNode):

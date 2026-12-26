@@ -273,6 +273,22 @@ class FrameFinishingTests(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn(message, answer)
 
+    def test_only_the_chosen_frames_get_the_colors_of_the_reference(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        colors = [(100, 60, 20, 255), (110, 60, 20, 255), (180, 140, 90, 255)]
+        flow = Flow("Pale frames")
+        pictures = []
+        for number, color in enumerate(colors):
+            Image.new("RGBA", (4, 4), color).save(root / f"{number}.png")
+            pictures.append(flow.add("image-source", path=str(root / f"{number}.png")))
+        frames = flow.add("images-to-frames", images=pictures)
+        even = flow.add("match-frame-colors", images=frames, reference=pictures[0], strength=1, measure=0, frames="3")
+        flow.run(runs_root=root / "runs", save={even: root / "even"})
+        self.assertEqual([Image.open(root / "even" / f"{number}.png").getpixel((0, 0)) for number in (1, 2, 3)],
+                         [colors[0], colors[1], colors[0]])
+
     def test_every_node_can_be_described(self):
         self.assertEqual(len(describe_nodes(()).splitlines()), len(NodeKind))
         self.assertIn("mode = 'grid'  (grid, components, auto, areas)", describe_nodes(tuple(NodeKind)))

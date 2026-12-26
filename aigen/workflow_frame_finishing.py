@@ -82,7 +82,7 @@ def check_frame_table(node: WorkflowNode) -> None:
         parse_turns(node.config.turns)
     elif isinstance(node, OverlayPartNode):
         parse_placements(node.config.placements)
-    elif isinstance(node, PickFramesNode):
+    elif isinstance(node, PickFramesNode) or isinstance(node, MatchFrameColorsNode) and node.config.frames:
         parse_picks(node.config.frames)
     elif isinstance(node, TimeFramesNode):
         parse_holds(node.config.holds)
@@ -163,13 +163,16 @@ def finish_frames(
             finish = lambda number, frame: trim_frame(frame, pivot, trim_reach(frame, pivot))
     elif isinstance(node, MatchFrameColorsNode):
         if "measured" in inputs:
-            measured = _one_path(inputs, "measured")
-        elif node.config.measure <= count:
-            measured = images.paths[node.config.measure - 1]
-        else:
+            measured = _load(_one_path(inputs, "measured"))
+        elif node.config.measure > count:
             raise ValueError(f"There is no frame {node.config.measure} to measure, there are {count} frames")
-        table = match_frame_colors(_load(measured), _load(_one_path(inputs, "reference")), node.config.strength)
-        finish = lambda number, frame: frame.point(table)
+        else:
+            measured = _load(images.paths[node.config.measure - 1]) if node.config.measure else None
+        reference = _load(_one_path(inputs, "reference"))
+        table = None if measured is None else match_frame_colors(measured, reference, node.config.strength)
+        chosen = parse_picks(node.config.frames, count) if node.config.frames else range(1, count + 1)
+        finish = lambda number, frame: frame if number not in chosen else frame.point(
+            table or match_frame_colors(frame, reference, node.config.strength))
     elif isinstance(node, ApplyPaletteNode):
         colors = palette_colors(_load(_one_path(inputs, "palette")))
         finish = lambda number, frame: apply_palette(frame, colors)

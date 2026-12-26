@@ -221,7 +221,7 @@ def _visible(image: Image.Image) -> np.ndarray:
 def match_frame_colors(measured: Image.Image, reference: Image.Image, strength: float) -> list[int]:
     """The lookup table that brings each color channel to the distribution of the reference.
 
-    It is measured on one frame and serves the whole sequence, so that no color
+    Measured on one frame it can serve the whole sequence, so that no color
     flickers when a pose shows more or less of something."""
     source, target = _visible(measured), _visible(reference)
     if not len(source) or not len(target):

@@ -43,7 +43,7 @@ PRIMARY_FIELDS = {
     NodeKind.CUT_OUT_FRAMES: ('grow', 'min_area'),
     NodeKind.TURN_FRAMES: ('turns',),
     NodeKind.NUDGE_FRAMES: ('offsets', 'pivot'),
-    NodeKind.MATCH_FRAME_COLORS: ('strength', 'measure'),
+    NodeKind.MATCH_FRAME_COLORS: ('strength', 'measure', 'frames'),
     NodeKind.MAKE_PALETTE: ('colors', 'bits'),
     NodeKind.APPLY_PALETTE: (),
     NodeKind.OVERLAY_PART: ('placements', 'factor', 'sharpen', 'pivot'),

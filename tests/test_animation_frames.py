@@ -176,12 +176,13 @@ class AnimationFrameTests(unittest.TestCase):
         frames[1].paste("red", (12, 8, 16, 17))
         frames[1].paste("red", (16, 16, 20, 17))
         paths = self.save(*frames)
-        for anchor, size, boxes in (
-            ("canvas", (20, 17), [(2, 11, 6, 17), (12, 8, 20, 17)]),
-            ("centroid", (11, 9), [(3, 3, 7, 9), (3, 0, 11, 9)]),
+        for anchor, floor, size, boxes in (
+            ("canvas", "each", (20, 17), [(2, 11, 6, 17), (12, 8, 20, 17)]),
+            ("centroid", "each", (11, 9), [(3, 3, 7, 9), (3, 0, 11, 9)]),
+            ("canvas", "all", (20, 17), [(2, 4, 6, 10), (12, 8, 20, 17)]),
         ):
-            with self.subTest(anchor=anchor):
-                result = list(fit_frames(paths, FitFramesConfig(width=0, height=0, anchor=anchor, floor=True)))
+            with self.subTest(anchor=anchor, floor=floor):
+                result = list(fit_frames(paths, FitFramesConfig(width=0, height=0, anchor=anchor, floor=floor)))
                 self.assertEqual([frame.size for frame in result], [size] * 2)
                 self.assertEqual([frame.getbbox() for frame in result], boxes)
 
@@ -248,7 +249,7 @@ class AnimationFrameTests(unittest.TestCase):
             frame.paste("red", (12 + foot // 4, 4, 20 + foot // 4, 12))
             frame.paste("blue", (4 + foot, 12, 8 + foot, 30))
             frames.append(frame)
-        result = list(fit_frames(self.save(*frames), FitFramesConfig(width=0, height=0, anchor="top", floor=True, base_rows=8)))
+        result = list(fit_frames(self.save(*frames), FitFramesConfig(width=0, height=0, anchor="top", floor="each", base_rows=8)))
         heads = [frame.crop((0, 0, frame.width, 8)).getbbox() for frame in result]
         self.assertEqual(len(set(heads)), 1)
         middle = result[0].width // 2
