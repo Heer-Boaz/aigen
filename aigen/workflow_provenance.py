@@ -20,6 +20,7 @@ from aigen.media_timing import ffmpeg_runtime_revision, media_runtime_revision
 from aigen.workflow_cache import NodeExecutionProvenance, RevisionedComponent
 from aigen.workflow_graph import (
     AnimeGenI2VNode,
+    AnimationNode,
     FramePostprocessNode,
     ImageEditNode,
     CharacterEditNode,
@@ -42,6 +43,8 @@ if TYPE_CHECKING:
 
 
 def workflow_node_provenance(node: WorkflowNode, config: CompiledNodeConfig | None = None) -> NodeExecutionProvenance:
+    if isinstance(node, AnimationNode):
+        return _provenance(backend=_component(node.kind.value, "1"))
     if isinstance(node, (CharacterEditNode, CharacterRefineNode)):
         return _character_edit_provenance(node, config)
     if node.kind in (NodeKind.RESIZE, NodeKind.COLOR_TRANSFER, NodeKind.ALPHA_THRESHOLD, NodeKind.PALETTE_REDUCTION, NodeKind.IMAGE_EXPORT):

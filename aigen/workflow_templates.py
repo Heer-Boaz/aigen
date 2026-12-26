@@ -39,6 +39,8 @@ from aigen.workflow_graph import (
     AnimeGenI2VConfig,
     AnimeGenI2VNode,
     ExtractVideoFramesNode,
+    ImagesToFramesNode, SplitSpriteSheetNode, FitFramesNode,
+    PackSpriteSheetNode, InspectFramesNode, CompareFramesNode,
     FramePostprocessNode,
     IllustrationUpscaleConfig,
     ImageEditConfig,
@@ -136,6 +138,18 @@ def create_workflow_node(
             return VideoContactSheetNode(**common)
         case NodeKind.EXTRACT_VIDEO_FRAMES:
             return ExtractVideoFramesNode(**common)
+        case NodeKind.IMAGES_TO_FRAMES:
+            return ImagesToFramesNode(**common)
+        case NodeKind.SPLIT_SPRITE_SHEET:
+            return SplitSpriteSheetNode(**common)
+        case NodeKind.FIT_FRAMES:
+            return FitFramesNode(**common)
+        case NodeKind.PACK_SPRITE_SHEET:
+            return PackSpriteSheetNode(**common)
+        case NodeKind.INSPECT_FRAMES:
+            return InspectFramesNode(**common)
+        case NodeKind.COMPARE_FRAMES:
+            return CompareFramesNode(**common)
         case NodeKind.FRAME_POSTPROCESS:
             return FramePostprocessNode(
                 config=default_postprocess_config(),
@@ -302,6 +316,14 @@ def keyframed_video_workflow_template() -> WorkflowGraph:
         nodes=nodes,
         connections=connections,
     )
+
+
+def animation_workflow_template() -> WorkflowGraph:
+    from aigen.runtime_profiles import PROJECT_ROOT
+    from aigen.workflow_document_io import load_workflow_document
+
+    sample = load_workflow_document(PROJECT_ROOT / "assets/workflows/animation-sheet.json")
+    return WorkflowGraph(name=sample.name, nodes=sample.nodes, connections=sample.connections)
 
 
 def character_workflow_template() -> WorkflowGraph:

@@ -22,6 +22,8 @@ from aigen.workflow_property_schema import primary_fields
 from aigen.workflow_graph import (
     AnimeGenI2VNode,
     FramePostprocessNode,
+    ImagesToFramesNode, SplitSpriteSheetNode, FitFramesNode,
+    PackSpriteSheetNode, InspectFramesNode, CompareFramesNode,
     ImageEditNode,
     LoraSourceNode,
     CharacterEditNode,
@@ -362,6 +364,13 @@ def _visible_config_fields(node: WorkflowNode) -> tuple[str, ...]:
     hidden: set[str] = set()
     if isinstance(node, ImageSourceNode) and node.config.mode == "file":
         hidden.add("filter")
+    if isinstance(node, SplitSpriteSheetNode) and node.config.mode == "grid":
+        hidden.update(("threshold", "min_area"))
+    if isinstance(node, FitFramesNode):
+        if node.config.anchor == "canvas":
+            hidden.add("threshold")
+        if node.config.anchor != "base":
+            hidden.add("base_rows")
     if isinstance(node, CharacterEditNode) and node.config.backend == "flux2-klein":
         hidden.update(("structure_control", "max_sequence_length", "guidance_scale"))
     if (
@@ -381,6 +390,18 @@ def _visible_config_fields(node: WorkflowNode) -> tuple[str, ...]:
     return tuple(field for field in fields if field not in hidden)
 
 def _node_description(node: WorkflowNode) -> str:
+    if isinstance(node, ImagesToFramesNode):
+        return "Combine images in connection order at the selected FPS. Each directory contributes its files in filename order."
+    if isinstance(node, SplitSpriteSheetNode):
+        return "Read left to right, then down. Count 0 uses all cells. Grid preserves cell pixels. Components assigns connected alpha regions by their centers, including overhangs. Margin and spacing are in pixels."
+    if isinstance(node, FitFramesNode):
+        return "Use one scale for the sequence. Canvas keeps motion. Center and bottom use visible bounds. Base centers the lowest visible rows. A zero axis is automatic. Set both to 0 to align at natural scale. Hard alpha 0 preserves soft edges."
+    if isinstance(node, PackSpriteSheetNode):
+        return "Place equal-size frames in a transparent PNG. Margin surrounds the sheet and spacing separates cells. Use Fit frames first for mixed sizes."
+    if isinstance(node, InspectFramesNode):
+        return "Check visible bounds, disconnected areas, edges and alignment. Base rows measure the lowest visible band. Tile size only affects the report."
+    if isinstance(node, CompareFramesNode):
+        return "Compare neighbors, include the loop seam, or compare with the first frame. A reference image or matching sequence overrides pairing. Tolerance filters the change count and heatmap. Mean error uses all pixels."
     if isinstance(node, ImageExportNode):
         return "Output directory. Use {original_name} for the filename or {stem} for its base. Existing files are protected."
     if isinstance(node, ImageSourceNode) and node.config.mode == "directory":

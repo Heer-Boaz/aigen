@@ -91,8 +91,9 @@ class TUIEditingTests(unittest.IsolatedAsyncioTestCase):
                 await pilot.click(button)
                 self.assertIsInstance(app.screen, ChoiceMenu)
                 options = app.screen.query_one(OptionList)
-                self.assertEqual(options.option_count, 3)
+                self.assertEqual(options.option_count, 4)
                 self.assertIn('Character workflow', str(options.get_option_at_index(1).prompt))
+                self.assertIn('Sprite animation', str(options.get_option_at_index(3).prompt))
                 await pilot.press('escape')
                 self.assertIs(app.focused, button)
 

@@ -1,0 +1,17 @@
+{
+  "workflow_id": "example-animation-directory",
+  "name": "Animation from individual frames",
+  "nodes": [
+    {"id": "source", "kind": "image-source", "title": "Frame directory", "layout": {"x": 2, "y": 8}, "config": {"mode": "directory", "path": "animation-input", "filter": "*.png"}},
+    {"id": "frames", "kind": "images-to-frames", "title": "Playback order", "layout": {"x": 44, "y": 8}, "config": {"fps": 12}},
+    {"id": "fit", "kind": "fit-frames", "title": "Common canvas", "layout": {"x": 86, "y": 8}, "config": {"width": 96, "height": 96, "anchor": "canvas", "resample": "nearest"}},
+    {"id": "pack", "kind": "pack-sprite-sheet", "title": "Horizontal strip", "layout": {"x": 128, "y": 2}, "config": {"columns": 6}},
+    {"id": "inspect", "kind": "inspect-frames", "title": "Check alignment", "layout": {"x": 128, "y": 14}, "config": {"columns": 3}}
+  ],
+  "connections": [
+    {"id": "source-frames", "source": {"node_id": "source", "port": "image"}, "target": {"node_id": "frames", "port": "images"}},
+    {"id": "frames-fit", "source": {"node_id": "frames", "port": "images"}, "target": {"node_id": "fit", "port": "images"}},
+    {"id": "fit-pack", "source": {"node_id": "fit", "port": "images"}, "target": {"node_id": "pack", "port": "images"}},
+    {"id": "fit-inspect", "source": {"node_id": "fit", "port": "images"}, "target": {"node_id": "inspect", "port": "images"}}
+  ]
+}

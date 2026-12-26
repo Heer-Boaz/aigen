@@ -56,7 +56,7 @@ class ImageTUIFooter(Widget):
         )),
         "workflow-new-menu": ("New workflow", (
             ("workflow-new", "Image workflow"), ("workflow-new-character", "Character workflow"),
-            ("workflow-new-video", "Video workflow"),
+            ("workflow-new-video", "Video workflow"), ("workflow-new-animation", "Sprite animation"),
         )),
     }
 

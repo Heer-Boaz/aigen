@@ -73,7 +73,9 @@ from aigen.workflow_graph import (
     VideoSourceNode,
     WorkflowGraph,
 )
-from aigen.workflow_templates import character_workflow_template, image_style_workflow_template, keyframed_video_workflow_template
+from aigen.workflow_templates import (
+    animation_workflow_template, character_workflow_template, image_style_workflow_template, keyframed_video_workflow_template,
+)
 from aigen.workflow_form_import import image_form_workflow, video_form_workflow
 from aigen.workflow_sam_import import sam_form_workflow
 
@@ -807,6 +809,8 @@ class ImageGenerationApp(App[None]):
             await self._new_workflow(keyframed_video_workflow_template())
         elif action == "workflow-new-character":
             await self._new_workflow(character_workflow_template())
+        elif action == "workflow-new-animation":
+            await self._new_workflow(animation_workflow_template())
         elif action in {"image-workflow", "video-workflow", "sam-workflow"}:
             try:
                 document = (image_form_workflow(self.form) if action == "image-workflow"

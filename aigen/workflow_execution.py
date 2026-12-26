@@ -80,6 +80,7 @@ from aigen.workflow_graph import (
     ArtifactType,
     ExtractVideoFramesNode,
     FramePostprocessNode,
+    AnimationNode, FramePixelTransform, CompareFramesNode, InspectFramesNode, PackSpriteSheetNode,
     ImageEditNode,
     CharacterEditNode,
     BindMaskNode, SamSegmentNode, CharacterRefineNode,
@@ -966,19 +967,21 @@ def _node_signature(
     provenance: NodeExecutionProvenance,
 ) -> str:
     node = compiled_node.node
-    if isinstance(node, FramePostprocessNode) and one_artifact(inputs, "images", ImageSequenceArtifact).pixel_identity is None:
-        raise WorkflowExecutionError("frame pixel identity is missing; extract the source video again")
+    pixel_only = isinstance(node, (FramePixelTransform, CompareFramesNode, InspectFramesNode, PackSpriteSheetNode))
+
+    def input_identity(artifact: WorkflowArtifact) -> NodeInputIdentity:
+        identity = artifact.identity
+        if pixel_only and isinstance(artifact, ImageSequenceArtifact):
+            if artifact.pixel_identity is None:
+                raise WorkflowExecutionError("Frame pixel identity is missing. Run the frame source again")
+            identity = artifact.pixel_identity
+        return NodeInputIdentity(artifact_type=artifact.type, identity=identity)
+
     return build_node_signature(
         node_kind=node.kind,
         execution_config=execution_config_payload(compiled_node.config),
         inputs={
-            port: tuple(
-                NodeInputIdentity(
-                    artifact_type=artifact.type,
-                    identity=artifact.pixel_identity if isinstance(node, FramePostprocessNode) and isinstance(artifact, ImageSequenceArtifact) else artifact.identity,
-                )
-                for artifact in artifacts
-            )
+            port: tuple(input_identity(artifact) for artifact in artifacts)
             for port, artifacts in inputs.items()
         },
         source_outputs=(
@@ -1042,7 +1045,7 @@ def _outcome_from_cache_hit(
 ) -> _NodeOutcome:
     _validate_output_contract(node, hit.outputs)
     outputs = hit.outputs
-    if isinstance(node, FramePostprocessNode):
+    if isinstance(node, FramePixelTransform):
         source = one_artifact(inputs, "images", ImageSequenceArtifact)
         outputs = {"images": with_sequence_timing(cast(ImageSequenceArtifact, hit.outputs["images"]),
                                                   timeline=source.timeline, audio=source.audio)}
@@ -1110,6 +1113,8 @@ def _publish_generated(
         if output.artifact_type in (ArtifactType.IMAGE, ArtifactType.IMAGE_SEQUENCE, ArtifactType.MASK):
             with Image.open(output.paths[0]) as image:
                 measured[port] = {"width": image.width, "height": image.height, "images": len(output.paths)}
+            if output.report is not None:
+                measured[port]["report"] = output.report
         elif output.artifact_type == ArtifactType.VIDEO:
             assert output.video_info is not None
             info = output.video_info
@@ -1161,6 +1166,10 @@ def _run_generated_node(
     node = pending.node
     inputs = pending.inputs
     with _node_progress((node.id,), node_progress_sink, staging.parent) as node_progress:
+        if isinstance(node, AnimationNode):
+            from aigen.workflow_animation_execution import execute_animation_node
+
+            return execute_animation_node(node, inputs, staging, progress=node_progress)
         if isinstance(node, (ResizeNode, ColorTransferNode, AlphaThresholdNode, PaletteReductionNode)):
             from aigen.generation.image_transforms import apply_alpha_threshold, color_transfer, reduce_palette
             from aigen.image_io import fit_image_canvas, open_image

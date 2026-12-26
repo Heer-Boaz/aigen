@@ -25,7 +25,9 @@ from aigen.workflow_execution import (
     execute_workflow,
     format_workflow_event,
 )
-from aigen.workflow_templates import character_workflow_template, image_style_workflow_template, keyframed_video_workflow_template
+from aigen.workflow_templates import (
+    animation_workflow_template, character_workflow_template, image_style_workflow_template, keyframed_video_workflow_template,
+)
 
 
 DEFAULT_WORKFLOW_RUNS_ROOT = PROJECT_ROOT / "runs" / "workflows"
@@ -43,10 +45,10 @@ def add_workflow_commands(subparsers: Any) -> None:
 
     new = operations.add_parser(
         "new",
-        help="Write a new image, character or keyframed-video workflow document",
+        help="Write a new image, character, animation or keyframed-video workflow document",
     )
     new.add_argument("--output", type=Path, required=True)
-    new.add_argument("--template", choices=("image", "character", "video"), default="image")
+    new.add_argument("--template", choices=("image", "character", "video", "animation"), default="image")
 
     validate = operations.add_parser(
         "validate",
@@ -84,7 +86,7 @@ def run_workflow_command(
                     f"workflow document already exists: {output}"
                 )
             graph = {"image": image_style_workflow_template, "character": character_workflow_template,
-                     "video": keyframed_video_workflow_template}[args.template]()
+                     "video": keyframed_video_workflow_template, "animation": animation_workflow_template}[args.template]()
             save_workflow_document(graph, output)
             payload = {
                 "status": "completed",
@@ -158,8 +160,10 @@ def run_workflow_command(
                 payload = run_result.to_json()
                 if args.workflow_operation == "batch":
                     images = next(iter(run_result.terminal_outputs.values()))["image"]
+                    from aigen.workflow_artifacts import ImageBatchArtifact
+                    exports = list(images.images) if isinstance(images, ImageBatchArtifact) else [Path(images.path).name]
                     payload.update(kind="workflow-batch", output_dir=str(args.output_dir.expanduser().resolve()),
-                                   exports=list(images.images))
+                                   exports=exports)
                 emit_event(
                     {
                         "kind": payload["kind"],

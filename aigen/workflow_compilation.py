@@ -43,6 +43,7 @@ from aigen.workflow_graph import (
     AnimeGenI2VConfig,
     ExtractVideoFramesConfig,
     ExtractVideoFramesNode,
+    AnimationConfig, AnimationNode, ImagesToFramesNode, CompareFramesNode,
     FramePostprocessNode,
     IllustrationUpscaleConfig,
     ImageEditConfig,
@@ -241,6 +242,7 @@ CompiledNodeConfig: TypeAlias = (
     | CompiledAnimeGenConfig
     | VideoContactSheetConfig
     | ExtractVideoFramesConfig
+    | AnimationConfig
     | ImageCollectionConfig
     | CompiledImageSelectionConfig
     | CompiledVideoSourceConfig
@@ -327,13 +329,20 @@ def compile_workflow(
                 if "scene" in node_incoming or ("pose" in node_incoming and node.config.pose_mode == "keypoint"):
                     raise ValueError(f"node {node.id}: structural depth/edge/keypoint controls require the explicit Qwen character route")
         parents = [compiled_nodes[wire.source.node_id] for wires in node_incoming.values() for wire in wires]
-        batches = {parent.batch_source for parent in parents if parent.batch_source is not None}
+        # Images to frames consumes each entire input in order, even across directories.
+        batches = set() if isinstance(node, ImagesToFramesNode) else {
+            parent.batch_source for parent in parents if parent.batch_source is not None
+        }
         if len(batches) > 1:
             raise ValueError(f"{node.id} cannot combine independent directories")
         batch_source = next(iter(batches), None)
+        if batch_source and isinstance(node, CompareFramesNode):
+            raise ValueError(f"{node.id} needs one reference image or sequence. Connect the directory via Images to frames")
         if batch_source and node_definition(node.kind).output("image") is None:
             raise ValueError(f"{node.id} requires a single image, received a directory")
-        if batch_source:
+        if isinstance(node, AnimationNode):
+            names = (f"{node.id}.png",) if node_definition(node.kind).output("image") else ()
+        elif batch_source:
             names = next(parent.image_names for parent in parents if parent.batch_source)
         elif isinstance(node, ColorTransferNode):
             names = compiled_nodes[node_incoming["target"][0].source.node_id].image_names
@@ -391,6 +400,8 @@ def compile_workflow_run(
 
 
 def execution_config_payload(config: CompiledNodeConfig) -> dict[str, object]:
+    if isinstance(config, AnimationConfig):
+        return config.model_dump(mode="json")
     if isinstance(config, (BindMaskConfig, SamSegmentConfig, ResizeConfig, ColorTransferConfig, AlphaThresholdConfig, PaletteReductionConfig)):
         return config.model_dump(mode="json")
     if isinstance(config, CompiledCharacterRefineConfig):
@@ -489,6 +500,8 @@ def _execution_seed(
 
 
 def _compile_node_config(node: WorkflowNode, *, input_ports: Collection[str]) -> CompiledNodeConfig:
+    if isinstance(node, AnimationNode):
+        return node.config
     if isinstance(node, (BindMaskNode, ResizeNode, ColorTransferNode, AlphaThresholdNode, PaletteReductionNode)):
         return node.config
     if isinstance(node, SamSegmentNode):

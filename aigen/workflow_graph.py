@@ -51,6 +51,12 @@ class NodeKind(StrEnum):
     ANIMEGEN_I2V = "animegen-i2v"
     VIDEO_CONTACT_SHEET = "video-contact-sheet"
     EXTRACT_VIDEO_FRAMES = "extract-video-frames"
+    IMAGES_TO_FRAMES = "images-to-frames"
+    SPLIT_SPRITE_SHEET = "split-sprite-sheet"
+    FIT_FRAMES = "fit-frames"
+    PACK_SPRITE_SHEET = "pack-sprite-sheet"
+    INSPECT_FRAMES = "inspect-frames"
+    COMPARE_FRAMES = "compare-frames"
     FRAME_POSTPROCESS = "frame-postprocess"
     VIDEO_SOURCE = "video-source"
     AUDIO_SOURCE = "audio-source"
@@ -302,6 +308,70 @@ class ExtractVideoFramesConfig(WorkflowModel):
     pass
 
 
+class ImagesToFramesConfig(WorkflowModel):
+    fps: int = Field(default=12, gt=0)
+
+
+class PackSpriteSheetConfig(WorkflowModel):
+    columns: int = Field(default=4, gt=0)
+    margin: int = Field(default=0, ge=0)
+    spacing: int = Field(default=0, ge=0)
+
+
+class SplitSpriteSheetConfig(PackSpriteSheetConfig):
+    rows: int = Field(default=3, gt=0)
+    count: int = Field(default=0, ge=0)
+    fps: int = Field(default=12, gt=0)
+    mode: Literal["grid", "components"] = "grid"
+    threshold: int = Field(default=128, ge=1, le=255)
+    min_area: int = Field(default=1, ge=1)
+
+    @model_validator(mode="after")
+    def validate_count(self) -> SplitSpriteSheetConfig:
+        if self.count > self.columns * self.rows:
+            raise ValueError("Frame count exceeds the number of cells")
+        return self
+
+
+class FitFramesConfig(WorkflowModel):
+    width: int = Field(default=160, ge=0)
+    height: int = Field(default=128, ge=0)
+    anchor: Literal["canvas", "center", "bottom", "base"] = "canvas"
+    resample: Literal["nearest", "box", "lanczos"] = "nearest"
+    padding: int = Field(default=0, ge=0)
+    base_rows: int = Field(default=4, gt=0)
+    threshold: int = Field(default=1, ge=1, le=255)
+    hard_alpha: int = Field(default=0, ge=0, le=255)
+
+    @model_validator(mode="after")
+    def validate_bounds(self) -> FitFramesConfig:
+        if any(0 < axis <= 2 * self.padding for axis in (self.width, self.height)):
+            raise ValueError("Padding leaves no space for the frames")
+        return self
+
+
+class InspectFramesConfig(WorkflowModel):
+    columns: int = Field(default=4, gt=0)
+    tile_size: int = Field(default=192, gt=0)
+    threshold: int = Field(default=128, ge=1, le=255)
+    base_rows: int = Field(default=4, gt=0)
+    min_area: int = Field(default=1, gt=0)
+
+
+class CompareFramesConfig(WorkflowModel):
+    pairing: Literal["previous", "loop", "first"] = "loop"
+    view: Literal["difference", "overlay", "side-by-side"] = "difference"
+    columns: int = Field(default=2, gt=0)
+    tile_size: int = Field(default=160, gt=0)
+    tolerance: int = Field(default=0, ge=0, le=254)
+
+
+AnimationConfig: TypeAlias = (
+    ImagesToFramesConfig | SplitSpriteSheetConfig | FitFramesConfig
+    | PackSpriteSheetConfig | InspectFramesConfig | CompareFramesConfig
+)
+
+
 FramePostprocessConfig: TypeAlias = ImagePostprocessConfig
 
 
@@ -436,9 +506,49 @@ class ExtractVideoFramesNode(WorkflowNodeBase):
     config: ExtractVideoFramesConfig = Field(default_factory=ExtractVideoFramesConfig)
 
 
+class ImagesToFramesNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.IMAGES_TO_FRAMES] = NodeKind.IMAGES_TO_FRAMES
+    config: ImagesToFramesConfig = Field(default_factory=ImagesToFramesConfig)
+
+
+class SplitSpriteSheetNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.SPLIT_SPRITE_SHEET] = NodeKind.SPLIT_SPRITE_SHEET
+    config: SplitSpriteSheetConfig = Field(default_factory=SplitSpriteSheetConfig)
+
+
+class FitFramesNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.FIT_FRAMES] = NodeKind.FIT_FRAMES
+    config: FitFramesConfig = Field(default_factory=FitFramesConfig)
+
+
+class PackSpriteSheetNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.PACK_SPRITE_SHEET] = NodeKind.PACK_SPRITE_SHEET
+    config: PackSpriteSheetConfig = Field(default_factory=PackSpriteSheetConfig)
+
+
+class InspectFramesNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.INSPECT_FRAMES] = NodeKind.INSPECT_FRAMES
+    config: InspectFramesConfig = Field(default_factory=InspectFramesConfig)
+
+
+class CompareFramesNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.COMPARE_FRAMES] = NodeKind.COMPARE_FRAMES
+    config: CompareFramesConfig = Field(default_factory=CompareFramesConfig)
+
+
+AnimationNode: TypeAlias = (
+    ImagesToFramesNode | SplitSpriteSheetNode | FitFramesNode
+    | PackSpriteSheetNode | InspectFramesNode | CompareFramesNode
+)
+
+
 class FramePostprocessNode(WorkflowNodeBase):
     kind: Literal[NodeKind.FRAME_POSTPROCESS] = NodeKind.FRAME_POSTPROCESS
     config: FramePostprocessConfig
+
+
+# Pixel transforms reuse cached frame files with the current input timing and audio.
+FramePixelTransform: TypeAlias = FramePostprocessNode | FitFramesNode
 
 
 WorkflowNode: TypeAlias = Annotated[
@@ -461,6 +571,7 @@ WorkflowNode: TypeAlias = Annotated[
     | AnimeGenI2VNode
     | VideoContactSheetNode
     | ExtractVideoFramesNode
+    | AnimationNode
     | FramePostprocessNode
     | VideoSourceNode
     | AudioSourceNode
@@ -518,6 +629,7 @@ def port_definitions_compatible(
 
 
 _IMAGE_OUTPUT = PortDefinition("image", (ArtifactType.IMAGE,), label="Image")
+_FRAMES_INPUT = PortDefinition("images", (ArtifactType.IMAGE_SEQUENCE,), required=True, label="Frames")
 _VIDEO_OUTPUT = PortDefinition("video", (ArtifactType.VIDEO,), label="Video")
 _SEQUENCE_OUTPUT = PortDefinition(
     "images",
@@ -549,7 +661,7 @@ NODE_DEFINITIONS = MappingProxyType(
         NodeKind.HUNYUAN_I2V: NodeDefinition(kind=NodeKind.HUNYUAN_I2V, label="HunyuanVideo-1.5",
             inputs=(PortDefinition("start", (ArtifactType.IMAGE,), required=True, label="Start"),), outputs=(_VIDEO_OUTPUT,)),
         NodeKind.ASSEMBLE_VIDEO: NodeDefinition(kind=NodeKind.ASSEMBLE_VIDEO, label="Assemble video",
-            inputs=(PortDefinition("images", (ArtifactType.IMAGE_SEQUENCE,), required=True, label="Frames"),
+            inputs=(_FRAMES_INPUT,
                     PortDefinition("audio", (ArtifactType.AUDIO,), label="Replacement audio")), outputs=(_VIDEO_OUTPUT,)),
         NodeKind.IMAGE_SOURCE: NodeDefinition(
             kind=NodeKind.IMAGE_SOURCE,
@@ -709,6 +821,34 @@ NODE_DEFINITIONS = MappingProxyType(
                 ),
             ),
             outputs=(_SEQUENCE_OUTPUT,),
+        ),
+        NodeKind.IMAGES_TO_FRAMES: NodeDefinition(
+            kind=NodeKind.IMAGES_TO_FRAMES, label="Images to frames",
+            inputs=(PortDefinition("images", (ArtifactType.IMAGE,), required=True, multiple=True, label="Images"),),
+            outputs=(_SEQUENCE_OUTPUT,),
+        ),
+        NodeKind.SPLIT_SPRITE_SHEET: NodeDefinition(
+            kind=NodeKind.SPLIT_SPRITE_SHEET, label="Split sprite sheet",
+            inputs=(PortDefinition("image", (ArtifactType.IMAGE,), required=True, label="Sheet"),),
+            outputs=(_SEQUENCE_OUTPUT,),
+        ),
+        NodeKind.FIT_FRAMES: NodeDefinition(
+            kind=NodeKind.FIT_FRAMES, label="Fit frames",
+            inputs=(_FRAMES_INPUT,), outputs=(_SEQUENCE_OUTPUT,),
+        ),
+        NodeKind.PACK_SPRITE_SHEET: NodeDefinition(
+            kind=NodeKind.PACK_SPRITE_SHEET, label="Pack sprite sheet",
+            inputs=(_FRAMES_INPUT,), outputs=(_IMAGE_OUTPUT,),
+        ),
+        NodeKind.INSPECT_FRAMES: NodeDefinition(
+            kind=NodeKind.INSPECT_FRAMES, label="Inspect frames",
+            inputs=(_FRAMES_INPUT,), outputs=(_IMAGE_OUTPUT,),
+        ),
+        NodeKind.COMPARE_FRAMES: NodeDefinition(
+            kind=NodeKind.COMPARE_FRAMES, label="Compare frames",
+            inputs=(_FRAMES_INPUT, PortDefinition("reference", (ArtifactType.IMAGE_SEQUENCE, ArtifactType.IMAGE),
+                                                 label="Reference")),
+            outputs=(_IMAGE_OUTPUT,),
         ),
         NodeKind.FRAME_POSTPROCESS: NodeDefinition(
             kind=NodeKind.FRAME_POSTPROCESS,

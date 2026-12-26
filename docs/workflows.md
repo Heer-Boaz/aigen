@@ -1,8 +1,11 @@
-# Image, character and video workflows
+# Image, animation, character and video workflows
 
 The Workflows tab and `aigen workflow` commands use the same document,
 compiler, executor, and cache. Klein and Qwen are separate, explicit backend
 choices. A missing runtime or model is an error for the selected route.
+
+For sprite sheets and timed image sequences, start with the
+[animation workflows](animation.md). The bundled examples run on the CPU.
 
 ## Work on the canvas
 

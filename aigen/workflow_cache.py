@@ -147,6 +147,7 @@ class GeneratedNodeOutput:
     audio: AudioTrack | None = None
     mask_source_sha256: str | None = None
     mask_source_size: tuple[int, int] | None = None
+    report: dict[str, object] | None = None
 
     def __post_init__(self) -> None:
         if self.artifact_type not in _CACHEABLE_ARTIFACT_TYPES:

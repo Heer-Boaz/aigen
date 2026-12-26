@@ -1,6 +1,6 @@
 # aigen
 
-Private local image, character and video pipeline application with a TUI.
+Private local image, animation, character and video pipeline application with a TUI.
 The current character flow supplies complete ordered visual references and a
 direct user instruction to an explicitly selected Klein or Qwen backbone.
 A separate model audits raw candidates before optional postprocessing.
@@ -316,6 +316,11 @@ step's input, including after restarting the app. Results include original
 settings, input previews, run history, logs, and original-file open/export.
 See [the workflow guide](docs/workflows.md) for the complete sequence.
 
+**New workflow → Sprite animation** opens a runnable example with a spinning
+coin. Replace the sheet to split, align, scale and repack your own frames.
+The [animation guide](docs/animation.md) includes loop checks, A/B comparisons
+and a workflow for loose frames. These operations run locally on the CPU.
+
 `New video flow` retains the AnimeGen template: generate and post-process
 first/last keyframes, generate a video, create a contact sheet, extract frames,
 and post-process the frame sequence.
@@ -331,6 +336,7 @@ The same documents can be managed without the TUI:
 .venv/bin/aigen workflow run --input workflow.json
 .venv/bin/aigen workflow run --input workflow.json --target collection-node-id
 .venv/bin/aigen workflow new --template video --output video-workflow.json
+.venv/bin/aigen workflow new --template animation --output animation.json
 ```
 While generation runs, the status line shows the backend's complete progress
 snapshot: progress bar, percentage, completed steps, phase, ETA, elapsed time,

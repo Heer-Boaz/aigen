@@ -29,6 +29,12 @@ PRIMARY_FIELDS = {
     NodeKind.POSITIONED_KEYFRAME: ('frame',),
     NodeKind.VIDEO_CONTACT_SHEET: (),
     NodeKind.EXTRACT_VIDEO_FRAMES: (),
+    NodeKind.IMAGES_TO_FRAMES: ('fps',),
+    NodeKind.SPLIT_SPRITE_SHEET: ('columns', 'rows', 'count', 'mode', 'fps'),
+    NodeKind.FIT_FRAMES: ('width', 'height', 'anchor', 'resample', 'padding'),
+    NodeKind.PACK_SPRITE_SHEET: ('columns', 'margin', 'spacing'),
+    NodeKind.INSPECT_FRAMES: ('columns', 'tile_size', 'threshold', 'base_rows', 'min_area'),
+    NodeKind.COMPARE_FRAMES: ('pairing', 'view', 'columns', 'tile_size', 'tolerance'),
     NodeKind.ASSEMBLE_VIDEO: ('audio_policy', 'background'),
 }
 

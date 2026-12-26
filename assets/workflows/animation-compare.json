@@ -1,0 +1,19 @@
+{
+  "workflow_id": "example-animation-compare",
+  "name": "Compare two animations",
+  "nodes": [
+    {"id": "original", "kind": "image-source", "title": "Original sheet", "layout": {"x": 2, "y": 2}, "config": {"path": "assets/workflows/animation-coin.png"}},
+    {"id": "candidate", "kind": "image-source", "title": "Candidate sheet", "layout": {"x": 2, "y": 14}, "config": {"path": "assets/workflows/animation-coin.png"}},
+    {"id": "before", "kind": "split-sprite-sheet", "title": "Original frames", "layout": {"x": 44, "y": 2}, "config": {"columns": 4, "rows": 3, "mode": "grid", "fps": 12}},
+    {"id": "after", "kind": "split-sprite-sheet", "title": "Candidate frames", "layout": {"x": 44, "y": 14}, "config": {"columns": 4, "rows": 3, "mode": "grid", "fps": 12}},
+    {"id": "align", "kind": "fit-frames", "title": "Align candidate", "layout": {"x": 86, "y": 14}, "config": {"width": 32, "height": 32, "anchor": "bottom", "padding": 3, "resample": "nearest"}},
+    {"id": "compare", "kind": "compare-frames", "title": "Check alignment", "layout": {"x": 128, "y": 8}, "config": {"view": "overlay", "columns": 2}}
+  ],
+  "connections": [
+    {"id": "original-before", "source": {"node_id": "original", "port": "image"}, "target": {"node_id": "before", "port": "image"}},
+    {"id": "candidate-after", "source": {"node_id": "candidate", "port": "image"}, "target": {"node_id": "after", "port": "image"}},
+    {"id": "after-align", "source": {"node_id": "after", "port": "images"}, "target": {"node_id": "align", "port": "images"}},
+    {"id": "align-compare", "source": {"node_id": "align", "port": "images"}, "target": {"node_id": "compare", "port": "images"}},
+    {"id": "before-compare", "source": {"node_id": "before", "port": "images"}, "target": {"node_id": "compare", "port": "reference"}}
+  ]
+}
