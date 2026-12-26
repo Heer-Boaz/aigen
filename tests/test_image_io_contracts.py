@@ -13,7 +13,7 @@ from aigen.generation.image_upscale import IllustrationUpscaler
 from aigen.generation.image_edit import _image_aspect_ratio
 from aigen.generation.flux2_klein import _load_reference_images
 from aigen.generation.vosr_backend import _prepare_vosr_file, VosrBackendError
-from aigen.image_io import image_alpha, open_image, oriented_image_size
+from aigen.image_io import image_alpha, open_image, oriented_image_size, picture_on_white
 from aigen.keyframe_segmentation import _load_rgb
 from aigen.progress import SILENT_STATUS
 from aigen.sam_prompt_canvas import SAMPromptCanvas
@@ -52,6 +52,17 @@ class ImageIOTests(unittest.TestCase):
                 self.assertEqual(oriented_image_size(source), (32, 64))
             with open_image(path) as source:
                 self.assertIsNone(source.getexif().get(274))
+
+    def test_a_cut_out_figure_stands_on_white_for_a_video_model(self):
+        figure = Image.new("RGBA", (4, 4))
+        figure.putpixel((1, 1), (200, 0, 0, 255))
+        figure.putpixel((2, 1), (200, 0, 0, 51))
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "figure.png"
+            figure.save(path)
+            result = picture_on_white(path)
+        self.assertEqual((result.mode, result.getpixel((0, 0)), result.getpixel((1, 1)), result.getpixel((2, 1))),
+                         ("RGB", (255, 255, 255), (200, 0, 0), (244, 204, 204)))
 
     def test_upscalers_preserve_rgba_palette_and_color_key_alpha(self):
         rgba = Image.new("RGBA", (16, 16), (100, 50, 20, 0))

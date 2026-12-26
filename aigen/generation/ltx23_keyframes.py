@@ -11,7 +11,7 @@ from typing import Any
 
 from aigen.progress import StatusReporter
 from aigen.runtime_profiles import PROJECT_ROOT
-from aigen.image_io import fit_image_canvas, open_image
+from aigen.image_io import fit_image_canvas, picture_on_white
 from aigen.generation.ltx23_runtime import LTX23_WANGP_REVISION, Ltx23Installation, resolve_ltx23_installation
 from aigen.generation.ltx23_settings import (
     LTX23_MODEL_TYPES, LTX23_DEFAULT_MODEL, LTX23_DEFAULT_FPS, LTX23_DEFAULT_PHASES,
@@ -21,7 +21,7 @@ from aigen.generation.ltx23_settings import (
 )
 
 
-LTX23_IMPLEMENTATION_REVISION = "2"
+LTX23_IMPLEMENTATION_REVISION = "3"
 
 
 @dataclass(frozen=True)
@@ -197,12 +197,8 @@ def generate_ltx23_keyframes_seed_sweep(
     prepared_keyframes = []
     for index, keyframe in enumerate(normalized_keyframes):
         destination = prepared_dir / f"keyframe-{index:04d}.png"
-        with open_image(keyframe.image) as source:
-            with source.convert("RGB") as rgb:
-                fitted = fit_image_canvas(rgb, (settings.width, settings.height), keyframe_fit)
-                fitted.save(destination)
-                if fitted is not rgb:
-                    fitted.close()
+        picture = picture_on_white(keyframe.image)
+        fit_image_canvas(picture, (settings.width, settings.height), keyframe_fit).save(destination)
         prepared_keyframes.append(Ltx23Keyframe(destination, keyframe.frame))
 
     requests = tuple(

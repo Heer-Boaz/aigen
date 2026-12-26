@@ -23,7 +23,7 @@ ANIMEGEN_PRECISIONS = ("fp8", "bf16")
 ANIMEGEN_DEFAULT_FRAMES = 81
 ANIMEGEN_DEFAULT_FPS = 16
 ANIMEGEN_MAX_AREA = 832 * 480
-ANIMEGEN_IMPLEMENTATION_REVISION = "2"
+ANIMEGEN_IMPLEMENTATION_REVISION = "3"
 
 
 @dataclass(frozen=True)
@@ -274,7 +274,7 @@ def generate_animegen_i2v_seed_sweep(
     output.parent.mkdir(parents=True, exist_ok=True)
 
     progress.phase(f"load AnimeGen-I2V {precision}")
-    torch, pipeline, export_to_video, load_image = _load_pipeline(
+    torch, pipeline, export_to_video = _load_pipeline(
         animegen_model=animegen_model,
         base_model=base_model,
         lightning_model=lightning_model,
@@ -283,7 +283,9 @@ def generate_animegen_i2v_seed_sweep(
         progress=progress,
     )
     try:
-        start = load_image(image.as_posix())
+        from aigen.image_io import fit_image_canvas, picture_on_white
+
+        start = picture_on_white(image)
         width, height = _canvas_size(
             start.width,
             start.height,
@@ -291,11 +293,9 @@ def generate_animegen_i2v_seed_sweep(
             multiple_of=pipeline.vae_scale_factor_spatial
             * pipeline.transformer.config.patch_size[1],
         )
-        from aigen.image_io import fit_image_canvas
-
         start = fit_image_canvas(start, (width, height), keyframe_fit)
         end = (
-            fit_image_canvas(load_image(last_image.as_posix()), (width, height), keyframe_fit)
+            fit_image_canvas(picture_on_white(last_image), (width, height), keyframe_fit)
             if last_image is not None
             else None
         )
@@ -429,7 +429,7 @@ def _load_pipeline(
     sampling: AnimeGenSamplingProfile,
     precision: str,
     progress: StatusReporter,
-) -> tuple[Any, Any, Any, Any]:
+) -> tuple[Any, Any, Any]:
     try:
         import torch
         from diffusers import (
@@ -439,7 +439,7 @@ def _load_pipeline(
             WanImageToVideoPipeline,
             WanTransformer3DModel,
         )
-        from diffusers.utils import export_to_video, load_image
+        from diffusers.utils import export_to_video
     except ImportError as error:
         raise AnimeGenI2VError(
             "AnimeGen-I2V requires the generation dependencies from scripts/setup_venv.sh"
@@ -528,7 +528,7 @@ def _load_pipeline(
         low_cpu_mem_usage=precision == "bf16",
     )
     progress.step("configured streamed AnimeGen-I2V group offload")
-    return torch, pipeline, export_to_video, load_image
+    return torch, pipeline, export_to_video
 
 
 def _canvas_size(

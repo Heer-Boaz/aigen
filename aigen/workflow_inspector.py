@@ -471,9 +471,9 @@ def node_description(node: WorkflowNode) -> str:
     if isinstance(node, LoraSourceNode):
         paragraphs.append("Import a trained LoRA for a matching image backend. Local training currently supports FLUX.1; Klein and Qwen LoRAs can be imported. Dataset preparation creates image/caption pairs.")
     if isinstance(node, Ltx23Node):
-        paragraphs.append(f"Keyframes: positions 0–{node.config.frames - 1}. Canvas rounds up to multiples of 64px before fitting. No generated audio. Pad uses white.")
+        paragraphs.append(f"Keyframes: positions 0–{node.config.frames - 1}. Canvas rounds up to multiples of 64px before fitting. No generated audio. Pad and transparent pixels become white.")
     elif isinstance(node, AnimeGenI2VNode):
-        paragraphs.append("Start image and optional end image. Canvas follows the start image's aspect. No generated audio. Pad uses white.")
+        paragraphs.append("Start image and optional end image. Canvas follows the start image's aspect. No generated audio. Pad and transparent pixels become white.")
     elif isinstance(node, HunyuanI2VNode):
         paragraphs.append("One start image; native 480p aspect buckets; 24 FPS. Frames: 4n+1. No generated audio.")
     elif isinstance(node, PositionedKeyframeNode):

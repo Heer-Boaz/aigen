@@ -64,6 +64,17 @@ def load_thumbnail(path: Path, size: tuple[int, int], *, expected_sha256: str | 
         return source.convert("RGB")
 
 
+def picture_on_white(path: Path) -> Image.Image:
+    """A keyframe for a model that knows no transparency. Without this a cut-out figure would stand on black."""
+    with open_image(path) as image:
+        alpha = image_alpha(image)
+        if alpha is None:
+            return image.convert("RGB")
+        canvas = Image.new("RGB", image.size, "white")
+        canvas.paste(image.convert("RGB"), mask=alpha)
+        return canvas
+
+
 def resampling_pixels(image: Image.Image) -> Image.Image:
     """Resolve indexed colors and color keys before filtering or resizing."""
     if image.mode in ("RGB", "RGBA") and "transparency" not in image.info:
