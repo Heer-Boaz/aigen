@@ -388,7 +388,9 @@ around it: a figure that walks out of the picture is lost.
 
 The prompt is one short movement, as in [AI prompting guidelines](AI-PROMPTING-GUIDELINES.md).
 Keep the 8 steps: with 4, quick arms and legs become transparent. A video takes
-some five minutes with 16 GB of video memory. Look at the frames before you go
+some five minutes with 16 GB of video memory. Take one drawing per run: the model
+needs some 64 GB of RAM, and loading it again for a second drawing nearly filled
+88 GB. Look at the frames before you go
 on. The figure stands still at first, and a model can invent something that was
 never there. Clothes that hide the legs give no walk.
 

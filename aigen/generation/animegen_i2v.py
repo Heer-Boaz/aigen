@@ -417,7 +417,7 @@ def generate_animegen_i2v_seed_sweep(
         del pipeline
         gc.collect()
         torch.cuda.empty_cache()
-        # Streamed offloading pins some 50 GB for the GPU. The next video in a workflow loads its own.
+        # Streamed offloading pins the models in RAM, and empty_cache only returns video memory.
         torch.accelerator.empty_host_cache()
 
 
