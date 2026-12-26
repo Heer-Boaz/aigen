@@ -6,6 +6,7 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image
 
+from aigen.background_removal import remove_flat_background
 from aigen.generation.image_transforms import apply_alpha_threshold, color_transfer, reduce_palette
 from aigen.image_io import fit_image_canvas
 from aigen.progress import SILENT_STATUS
@@ -75,6 +76,21 @@ class WorkflowImageTransformTests(unittest.TestCase):
         self.assertEqual(apply_alpha_threshold(indexed, 4).getpixel((0, 0)), (10, 20, 30, 0))
         opaque = Image.new("RGB", (1, 1))
         self.assertIs(apply_alpha_threshold(opaque, 255), opaque)
+
+    def test_a_flat_background_goes_and_outlines_in_its_color_stay(self):
+        sheet = Image.new("RGB", (12, 12), (4, 8, 12))
+        # A closed ring with an eye of the background color in it, and a speck at the edge that is not the background.
+        sheet.paste("red", (3, 3, 9, 9))
+        sheet.paste((4, 8, 12), (5, 5, 7, 7))
+        sheet.putpixel((0, 0), (6, 8, 12))
+        def visible(*settings):
+            alpha = np.asarray(remove_flat_background(sheet, *settings))[..., 3] > 0
+            return int(alpha.sum()), bool(alpha[0, 0]), bool(alpha[5, 5])
+        self.assertEqual(visible(0, False), (37, True, True))
+        self.assertEqual(visible(2, False), (36, False, True))
+        self.assertEqual(visible(0, True), (33, True, False))
+        with self.assertRaisesRegex(ValueError, "no background color"):
+            remove_flat_background(remove_flat_background(sheet, 2, False), 0, False)
 
     def test_palette_limits_rgb_independent_of_alpha(self):
         pixels = np.arange(256, dtype=np.uint8).reshape(8, 8, 4)

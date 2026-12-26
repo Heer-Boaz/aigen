@@ -34,14 +34,14 @@ from aigen.generation.image_edit import (
 from aigen.workflow_graph import (
     ResizeNode,
     ColorTransferNode,
-    AlphaThresholdNode,
+    AlphaThresholdNode, RemoveBackgroundNode,
     PaletteReductionNode,
     AnimeGenI2VConfig,
     AnimeGenI2VNode,
     ExtractVideoFramesNode,
     ImagesToFramesNode, InspectSpriteSheetNode, SplitSpriteSheetNode, FitFramesNode,
     PackSpriteSheetNode, InspectFramesNode, CompareFramesNode, CheckFootingNode, CompareAnimationsNode,
-    ScaleFramesNode, TurnFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
+    CutOutFramesNode, ScaleFramesNode, TurnFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
     ApplyPaletteNode, OverlayPartNode, TrimFramesNode, PickFramesNode, TimeFramesNode, ExportFramesNode,
     FramePostprocessNode,
     IllustrationUpscaleConfig,
@@ -111,6 +111,8 @@ def create_workflow_node(
             return ColorTransferNode(**common)
         case NodeKind.ALPHA_THRESHOLD:
             return AlphaThresholdNode(**common)
+        case NodeKind.REMOVE_BACKGROUND:
+            return RemoveBackgroundNode(**common)
         case NodeKind.PALETTE_REDUCTION:
             return PaletteReductionNode(**common)
         case NodeKind.IMAGE_EXPORT:
@@ -158,6 +160,8 @@ def create_workflow_node(
             return CheckFootingNode(**common)
         case NodeKind.COMPARE_ANIMATIONS:
             return CompareAnimationsNode(**common)
+        case NodeKind.CUT_OUT_FRAMES:
+            return CutOutFramesNode(**common)
         case NodeKind.TURN_FRAMES:
             return TurnFramesNode(**common)
         case NodeKind.SCALE_FRAMES:

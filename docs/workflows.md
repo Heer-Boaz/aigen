@@ -320,6 +320,7 @@ Use **+ Node** to insert any of these operations. Each produces an `image` outpu
 | Resize (`resize`) | `image` | `width` and `height` in pixels. Set one to 0 to calculate it from the other. With two dimensions, `fit` (default) keeps the entire image within the bounds, `pad` centers it on a transparent canvas, `crop` fills the canvas and trims the edges, and `stretch` forces the requested dimensions. |
 | Color Transfer (`color-transfer`) | `source` supplies colors, `target` supplies detail, dimensions and alpha | `sigma` is the Gaussian blur radius parameter in target pixels (default 5, positive). `strength` scales the correction from 0 to 1 (default 1). |
 | Alpha Threshold (`alpha-threshold`) | `image` | `threshold` is the minimum opaque alpha (0–255, default 128). Lower values become 0, all others become 255. RGB stays unchanged. |
+| Remove flat background (`remove-background`) | `image` | Makes a background of one color transparent, such as that of a sprite sheet. The color is the one that the edge of the image shows most. `tolerance` is how far a color may differ per channel (0–255, default 0). The background goes where it reaches the edge, so an outline or an eye in the same color stays. `enclosed` also takes it from inside a figure. |
 | Palette Reduction (`palette-reduction`) | `image` | `colors` limits visible RGB colors per image (2–256, default 32). Alpha stays independent. |
 
 For a hard silhouette, place **Alpha Threshold** after Color Transfer and any

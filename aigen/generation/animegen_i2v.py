@@ -417,6 +417,8 @@ def generate_animegen_i2v_seed_sweep(
         del pipeline
         gc.collect()
         torch.cuda.empty_cache()
+        # Streamed offloading pins some 50 GB for the GPU. The next video in a workflow loads its own.
+        torch.accelerator.empty_host_cache()
 
 
 def _load_pipeline(

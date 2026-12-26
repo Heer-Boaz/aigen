@@ -8,6 +8,7 @@ import unittest
 from PIL import Image
 
 from aigen.progress import SILENT_STATUS
+from aigen.sprite_set import sprite_set_flow
 from aigen.workflow_commands import add_workflow_commands, run_workflow_command
 from aigen.workflow_document_io import load_workflow_document
 
@@ -59,6 +60,15 @@ turns = "2 90"
 anchor = "middle"
 offsets = "1-2 3 1"
 
+[animations.jump]
+sheet = "flat.png"
+background = "flat"
+auto = true
+min_area = 9
+frames = "3 2"
+scale = 1
+anchor = "head"
+
 [variants.bare_walk]
 of = "walk"
 frames = "2"
@@ -79,6 +89,11 @@ class SpriteSetTests(unittest.TestCase):
                 sheet.paste(color, (index * cell + index + 1, 5, index * cell + index + 1 + size, 5 + size))
             sheet.save(self.root / f"{name}.png")
         Image.new("RGBA", (8, 8), "lime").save(self.root / "hat.png")
+        # Loose poses and a speck, on white. Only the last one is red.
+        flat = Image.new("RGB", (90, 50), "white")
+        for color, box in (("blue", (2, 3, 12, 13)), ("green", (30, 6, 46, 22)), ("red", (9, 30, 25, 46)), ("black", (80, 3, 81, 4))):
+            flat.paste(color, box)
+        flat.save(self.root / "flat.png")
         self.path = self.root / "hero.toml"
         self.path.write_text(FIGURE)
 
@@ -100,7 +115,8 @@ class SpriteSetTests(unittest.TestCase):
         self.assertEqual(code, 0, errors)
         self.assertEqual(sorted(path.name for path in (self.root / "game").iterdir()), [
             f"hero_{name}.png" for name in (
-                "bare_walk_1@bottom", "hit_5@bottom", "hit_6@bottom", "spark_1@center", "spark_2@center", "walk_1@bottom", "walk_2@bottom")])
+                "bare_walk_1@bottom", "hit_5@bottom", "hit_6@bottom", "jump_1@bottom", "jump_2@bottom",
+                "spark_1@center", "spark_2@center", "walk_1@bottom", "walk_2@bottom")])
         red, lime = (255, 0, 0, 255), (0, 255, 0, 255)
         walk, moved, bare = (self.picture(name) for name in ("hero_walk_1@bottom", "hero_walk_2@bottom", "hero_bare_walk_1@bottom"))
         # The hat of two game pixels is in the middle, six above the floor.
@@ -116,14 +132,26 @@ class SpriteSetTests(unittest.TestCase):
         sparks = [self.picture(f"hero_spark_{number}@center") for number in (1, 2)]
         self.assertEqual([(spark.size, spark.getbbox()) for spark in sparks], [((6, 6), (2, 2, 6, 6)), ((8, 6), (4, 2, 8, 6))])
 
+        self.assertEqual((self.picture("hero_jump_1@bottom").size, self.picture("hero_jump_1@bottom").getcolors()), ((8, 8), [(64, red)]))
+
         self.assertEqual(self.run_workflow("new", "--from", self.path, "--output", self.root / "hero.json")[0], 0)
         self.assertIn("walk-export", [node.id for node in load_workflow_document(self.root / "hero.json").nodes])
+
+    def test_a_figure_comes_out_of_the_chosen_video_frames_only(self):
+        self.path.write_text('output = "game"\n[animations.run]\nvideo = "run.mp4"\nframes = "9-24/4"\nscale = 0.5\nmin_area = 50\n')
+        document = sprite_set_flow(self.path).document
+        source = {wire.target.node_id: wire.source.node_id for wire in document.connections}
+        cut = next(node for node in document.nodes if node.kind == "cut-out-frames")
+        picked = document.node(source[cut.id])
+        self.assertEqual((cut.config.min_area, picked.config.frames, source[picked.id]), (50, "9-24/4", "run-source"))
 
     def test_mistakes_are_named(self):
         for right, wrong, message in (
             ('like = "walk"', 'like = "wlk"', "hit.like names 'wlk'. There are: walk, hit"),
             ("scale = 1\n", "scael = 1\n", "animations.hit.scael: Extra inputs"),
             ("6 0 12 at", "4 0 12 at", "hit: There is no picture 4: they count from 5"),
+            ("auto = true", "auto = true\nrows = 2", "animations.jump: Cut a sheet by columns and rows, by areas, or auto"),
+            ('sheet = "flat.png"', 'video = "jump.mp4"', "animations.jump: A video is not a sheet, so it has no auto, background"),
         ):
             with self.subTest(wrong=wrong):
                 self.path.write_text(FIGURE.replace(right, wrong))

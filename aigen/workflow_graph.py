@@ -45,6 +45,7 @@ class NodeKind(StrEnum):
     RESIZE = "resize"
     COLOR_TRANSFER = "color-transfer"
     ALPHA_THRESHOLD = "alpha-threshold"
+    REMOVE_BACKGROUND = "remove-background"
     PALETTE_REDUCTION = "palette-reduction"
     IMAGE_POSTPROCESS = "image-postprocess"
     IMAGE_EXPORT = "image-export"
@@ -62,6 +63,7 @@ class NodeKind(StrEnum):
     COMPARE_ANIMATIONS = "compare-animations"
     SCALE_FRAMES = "scale-frames"
     TURN_FRAMES = "turn-frames"
+    CUT_OUT_FRAMES = "cut-out-frames"
     NUDGE_FRAMES = "nudge-frames"
     MATCH_FRAME_COLORS = "match-frame-colors"
     MAKE_PALETTE = "make-palette"
@@ -108,6 +110,11 @@ class ColorTransferConfig(WorkflowModel):
 
 class AlphaThresholdConfig(WorkflowModel):
     threshold: int = Field(default=128, ge=0, le=255)
+
+
+class RemoveBackgroundConfig(WorkflowModel):
+    tolerance: int = Field(default=0, ge=0, le=255)
+    enclosed: bool = False
 
 
 class PaletteReductionConfig(WorkflowModel):
@@ -361,7 +368,7 @@ class SplitSpriteSheetConfig(PackSpriteSheetConfig):
 class FitFramesConfig(WorkflowModel):
     width: int = Field(default=160, ge=0)
     height: int = Field(default=128, ge=0)
-    anchor: Literal["canvas", "center", "centroid", "bottom", "base"] = "canvas"
+    anchor: Literal["canvas", "center", "centroid", "bottom", "base", "top"] = "canvas"
     floor: bool = False
     resample: Literal["nearest", "box", "lanczos"] = "nearest"
     padding: int = Field(default=0, ge=0)
@@ -417,6 +424,11 @@ class ScaleFramesConfig(WorkflowModel):
     mirror: bool = False
     keep_pivot: bool = False
     pivot: Pivot = "bottom"
+
+
+class CutOutFramesConfig(WorkflowModel):
+    grow: int = Field(default=0, ge=-128, le=128)
+    min_area: int = Field(default=1, ge=1)
 
 
 class TurnFramesConfig(WorkflowModel):
@@ -476,7 +488,7 @@ class ExportFramesConfig(WorkflowModel):
 AnimationConfig: TypeAlias = (
     ImagesToFramesConfig | InspectSpriteSheetConfig | SplitSpriteSheetConfig | FitFramesConfig
     | PackSpriteSheetConfig | InspectFramesConfig | CompareFramesConfig | CheckFootingConfig | CompareAnimationsConfig
-    | ScaleFramesConfig | TurnFramesConfig | NudgeFramesConfig | MatchFrameColorsConfig | MakePaletteConfig
+    | CutOutFramesConfig | ScaleFramesConfig | TurnFramesConfig | NudgeFramesConfig | MatchFrameColorsConfig | MakePaletteConfig
     | ApplyPaletteConfig | OverlayPartConfig | TrimFramesConfig | PickFramesConfig | TimeFramesConfig | ExportFramesConfig
 )
 
@@ -503,6 +515,11 @@ class ColorTransferNode(WorkflowNodeBase):
 class AlphaThresholdNode(WorkflowNodeBase):
     kind: Literal[NodeKind.ALPHA_THRESHOLD] = NodeKind.ALPHA_THRESHOLD
     config: AlphaThresholdConfig = Field(default_factory=AlphaThresholdConfig)
+
+
+class RemoveBackgroundNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.REMOVE_BACKGROUND] = NodeKind.REMOVE_BACKGROUND
+    config: RemoveBackgroundConfig = Field(default_factory=RemoveBackgroundConfig)
 
 
 class PaletteReductionNode(WorkflowNodeBase):
@@ -665,6 +682,11 @@ class CompareAnimationsNode(WorkflowNodeBase):
     config: CompareAnimationsConfig = Field(default_factory=CompareAnimationsConfig)
 
 
+class CutOutFramesNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.CUT_OUT_FRAMES] = NodeKind.CUT_OUT_FRAMES
+    config: CutOutFramesConfig = Field(default_factory=CutOutFramesConfig)
+
+
 class TurnFramesNode(WorkflowNodeBase):
     kind: Literal[NodeKind.TURN_FRAMES] = NodeKind.TURN_FRAMES
     config: TurnFramesConfig = Field(default_factory=TurnFramesConfig)
@@ -718,7 +740,7 @@ class ExportFramesNode(WorkflowNodeBase):
 AnimationNode: TypeAlias = (
     ImagesToFramesNode | InspectSpriteSheetNode | SplitSpriteSheetNode | FitFramesNode
     | PackSpriteSheetNode | InspectFramesNode | CompareFramesNode | CheckFootingNode | CompareAnimationsNode
-    | ScaleFramesNode | TurnFramesNode | NudgeFramesNode | MatchFrameColorsNode | MakePaletteNode
+    | CutOutFramesNode | ScaleFramesNode | TurnFramesNode | NudgeFramesNode | MatchFrameColorsNode | MakePaletteNode
     | ApplyPaletteNode | OverlayPartNode | TrimFramesNode | PickFramesNode | TimeFramesNode
     | ExportFramesNode
 )
@@ -731,7 +753,7 @@ class FramePostprocessNode(WorkflowNodeBase):
 
 # Pixel transforms reuse cached frame files with the current input timing and audio.
 FramePixelTransform: TypeAlias = (
-    FramePostprocessNode | FitFramesNode | ScaleFramesNode | TurnFramesNode | NudgeFramesNode
+    FramePostprocessNode | CutOutFramesNode | FitFramesNode | ScaleFramesNode | TurnFramesNode | NudgeFramesNode
     | MatchFrameColorsNode | OverlayPartNode | TrimFramesNode | ApplyPaletteNode
 )
 
@@ -750,6 +772,7 @@ WorkflowNode: TypeAlias = Annotated[
     | ResizeNode
     | ColorTransferNode
     | AlphaThresholdNode
+    | RemoveBackgroundNode
     | PaletteReductionNode
     | ImageExportNode
     | ImagePostprocessNode
@@ -947,6 +970,11 @@ NODE_DEFINITIONS = MappingProxyType(
             inputs=(PortDefinition("image", (ArtifactType.IMAGE,), required=True, label="Image"),),
             outputs=(_IMAGE_OUTPUT,),
         ),
+        NodeKind.REMOVE_BACKGROUND: NodeDefinition(
+            kind=NodeKind.REMOVE_BACKGROUND, label="Remove flat background",
+            inputs=(PortDefinition("image", (ArtifactType.IMAGE,), required=True, label="Image"),),
+            outputs=(_IMAGE_OUTPUT,),
+        ),
         NodeKind.PALETTE_REDUCTION: NodeDefinition(
             kind=NodeKind.PALETTE_REDUCTION, label="Palette Reduction",
             inputs=(PortDefinition("image", (ArtifactType.IMAGE,), required=True, label="Image"),),
@@ -1050,6 +1078,10 @@ NODE_DEFINITIONS = MappingProxyType(
             kind=NodeKind.COMPARE_ANIMATIONS, label="Compare animations",
             inputs=(PortDefinition("images", (ArtifactType.IMAGE_SEQUENCE,), required=True, multiple=True, label="Animations"),),
             outputs=(_IMAGE_OUTPUT,),
+        ),
+        NodeKind.CUT_OUT_FRAMES: NodeDefinition(
+            kind=NodeKind.CUT_OUT_FRAMES, label="Cut out frames",
+            inputs=(_FRAMES_INPUT,), outputs=(_SEQUENCE_OUTPUT,),
         ),
         NodeKind.TURN_FRAMES: NodeDefinition(
             kind=NodeKind.TURN_FRAMES, label="Turn frames",

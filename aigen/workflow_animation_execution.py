@@ -8,6 +8,7 @@ from pathlib import Path
 from PIL import Image
 
 from aigen.animation_frames import fit_frames
+from aigen.background_removal import cut_out_frames
 from aigen.animation_reports import check_footing, compare_animations
 from aigen.frame_reports import compare_frames, inspect_frames, inspect_sprite_sheet
 from aigen.image_io import open_image
@@ -19,7 +20,8 @@ from aigen.workflow_artifacts import (
 )
 from aigen.workflow_cache import GeneratedNodeOutput
 from aigen.workflow_graph import (
-    AnimationNode, ArtifactType, CheckFootingNode, CompareAnimationsNode, CompareFramesNode, FitFramesNode, ImagesToFramesNode,
+    AnimationNode, ArtifactType, CheckFootingNode, CompareAnimationsNode, CompareFramesNode, CutOutFramesNode, FitFramesNode,
+    ImagesToFramesNode,
     InspectFramesNode, InspectSpriteSheetNode, PackSpriteSheetNode, SplitSpriteSheetNode,
 )
 
@@ -82,6 +84,8 @@ def execute_animation_node(
         paths = tuple(map(Path, sequence.paths))
         if isinstance(node, FitFramesNode):
             return _save_frames(fit_frames(paths, node.config), staging, count=len(paths), progress=progress)
+        if isinstance(node, CutOutFramesNode):
+            return _save_frames(cut_out_frames(paths, node.config.grow, node.config.min_area), staging, count=len(paths), progress=progress)
         progress.phase(node.title)
         if isinstance(node, CheckFootingNode):
             if sequence.timeline is None:

@@ -1,4 +1,4 @@
-"""Describe every animation of a figure or an effect in a TOML file, and make its game pictures from the drawn sheets.
+"""Describe every animation of a figure or an effect in a TOML file, and make its game pictures from sheets and videos.
 
     aigen workflow run --input hero.toml
 
@@ -19,23 +19,34 @@ from aigen.workflow_graph import WorkflowModel
 from aigen.workflow_script import Flow, Step
 
 
-# What stays in the middle of the picture. On a floor: the feet, the middle of the cell on the sheet, or that of the body.
+# What stays in the middle of the picture. On a floor: the feet, the head, the middle of the cell on the sheet, or that
+# of the body. A sheet that is cut around each pose has no cells, and a walk keeps its head there while the feet go by.
 # What flies or glows has no floor and keeps the middle of its cell.
 ANCHORS = {
     "feet": {"anchor": "base"},
+    "head": {"anchor": "top", "floor": True},
     "cell": {"anchor": "canvas", "floor": True},
     "body": {"anchor": "centroid", "floor": True},
     "middle": {"anchor": "canvas"},
 }
 
 
-class Picture(WorkflowModel):
+class Drawing(WorkflowModel):
+    """What is behind a drawing, and which pixels count as drawn."""
+
+    background: Literal["transparent", "flat", "scene"] = "transparent"
+    tolerance: int = Field(default=0, ge=0, le=255)
+    enclosed: bool = False
+    grow: int = Field(default=0, ge=-128, le=128)
+    threshold: int = Field(default=128, ge=1, le=255)
+    min_area: int = Field(default=1, ge=1)
+
+
+class Picture(Drawing):
     """A picture, or the area of it that is meant."""
 
     image: str
     area: str = ""
-    threshold: int = Field(default=128, ge=1, le=255)
-    min_area: int = Field(default=1, ge=1)
 
 
 class Reference(Picture):
@@ -51,21 +62,21 @@ class Part(Picture):
     origin: tuple[float, float] = (0, 0)
 
 
-class Animation(WorkflowModel):
-    """A sheet. Tables have a line for each picture that needs one, with the number in its file name in front."""
+class Animation(Drawing):
+    """A sheet or a video. Tables have a line for each picture that needs one, with the number in its file name in front."""
 
-    sheet: str
+    sheet: str = ""
+    video: str = ""
     scale: float = Field(gt=0, allow_inf_nan=False)
     columns: int = Field(default=1, gt=0)
     rows: int = Field(default=1, gt=0)
     areas: str = ""
-    threshold: int = Field(default=128, ge=1, le=255)
-    min_area: int = Field(default=1, ge=1)
+    auto: bool = False
     frames: str = ""
     first: int = Field(default=1, ge=1)
     mirror: bool = False
     turns: str = ""
-    anchor: Literal["feet", "cell", "body", "middle"] = "feet"
+    anchor: Literal["feet", "head", "cell", "body", "middle"] = "feet"
     like: str = ""
     measure: int = Field(default=0, ge=0)
     offsets: str = ""
@@ -73,6 +84,19 @@ class Animation(WorkflowModel):
     holds: str = "4"
     speed: float = Field(default=0, allow_inf_nan=False)
     parts: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_source(self) -> Animation:
+        if bool(self.sheet) == bool(self.video):
+            raise ValueError("An animation comes from a sheet or from a video")
+        given = self.model_fields_set
+        if self.video and (wrong := sorted(given & {"columns", "rows", "areas", "auto", "background", "tolerance", "enclosed"})):
+            raise ValueError(f"A video is not a sheet, so it has no {', '.join(wrong)}")
+        if (bool(given & {"columns", "rows"}), bool(self.areas), self.auto).count(True) > 1:
+            raise ValueError("Cut a sheet by columns and rows, by areas, or auto")
+        if self.auto and self.background == "scene":
+            raise ValueError("Auto cuts what stands apart on an empty sheet. Use columns and rows, or areas, for a scene")
+        return self
 
     @property
     def pivot(self) -> str:
@@ -97,6 +121,7 @@ class SpriteSet(WorkflowModel):
     bits: int = Field(default=8, ge=1, le=8)
     sharpen: int = Field(default=60, ge=0)
     foot_rows: int = Field(default=14, gt=0)
+    head_rows: int = Field(default=40, gt=0)
     fps: int = Field(default=60, gt=0)
     reference: Reference | None = None
     parts: dict[str, Part] = Field(default_factory=dict)
@@ -108,8 +133,6 @@ class SpriteSet(WorkflowModel):
         for name, animation in self.animations.items():
             _known(f"{name}.like", [animation.like] if animation.like else [], self.animations)
             _known(f"{name}.parts", animation.parts, self.parts)
-            if animation.areas and (animation.columns, animation.rows) != (1, 1):
-                raise ValueError(f"{name} has areas, or columns and rows, but not both")
             if animation.speed and animation.pivot == "center":
                 raise ValueError(f"{name}.speed checks feet on a floor, and with anchor middle there is none")
             if animation.like and self.reference is None:
@@ -151,24 +174,49 @@ def sprite_set_flow(path: Path) -> Flow:
     figure = load_sprite_set(path)
     flow = Flow(path.stem)
 
-    def picture(source: Picture) -> Step:
-        image = flow.add("image-source", path=str(path.parent / source.image))
-        if not source.area:
+    def opened(image: str, drawing: Drawing) -> Step:
+        image = flow.add("image-source", path=str(path.parent / image))
+        if drawing.background != "flat":
             return image
-        return flow.add("split-sprite-sheet", image=image, mode="areas", areas=" ".join(source.area.split()),
-                        threshold=source.threshold, min_area=source.min_area)
+        return flow.add("remove-background", image=image, tolerance=drawing.tolerance, enclosed=drawing.enclosed)
+
+    def cut_out(images: Step, drawing: Drawing) -> Step:
+        return flow.add("cut-out-frames", images=images, grow=drawing.grow, min_area=drawing.min_area)
+
+    def picture(source: Picture) -> Step:
+        image = opened(source.image, source)
+        if source.area:
+            image = flow.add("split-sprite-sheet", image=image, mode="areas", areas=" ".join(source.area.split()),
+                             threshold=source.threshold, min_area=source.min_area)
+        elif source.background == "scene":
+            image = flow.add("images-to-frames", images=image)
+        return cut_out(image, source) if source.background == "scene" else image
+
+    def pictures_of(name: str, animation: Animation) -> Step:
+        """All that a sheet or a video has, to choose from."""
+        if animation.video:
+            return flow.add("extract-video-frames", name, video=flow.add("video-source", path=str(path.parent / animation.video)))
+        if animation.areas:
+            layout = {"mode": "areas", "areas": animation.areas}
+        elif animation.auto:
+            layout = {"mode": "auto"}
+        elif animation.background == "scene":
+            layout = {"mode": "grid", "columns": animation.columns, "rows": animation.rows}
+        else:
+            layout = {"mode": "components", "columns": animation.columns, "rows": animation.rows, "room": 0.25}
+        return flow.add("split-sprite-sheet", name, image=opened(animation.sheet, animation),
+                        threshold=animation.threshold, min_area=animation.min_area, **layout)
 
     reference = figure.reference and picture(figure.reference)
     loose = {name: picture(part) for name, part in figure.parts.items()}
     frames, samples = {}, {}
     # The colors of one animation can depend on those of another.
     for name, animation in sorted(figure.animations.items(), key=lambda item: bool(item[1].like)):
-        sheet = flow.add("image-source", path=str(path.parent / animation.sheet))
-        layout = {"mode": "areas", "areas": animation.areas} if animation.areas else {
-            "mode": "components", "columns": animation.columns, "rows": animation.rows, "room": 0.25}
-        cells = flow.add("split-sprite-sheet", image=sheet, threshold=animation.threshold, min_area=animation.min_area, **layout)
+        cells = pictures_of(f"{name}-source", animation)
         if animation.frames:
             cells = flow.add("pick-frames", images=cells, frames=animation.frames)
+        if animation.video or animation.background == "scene":
+            cells = cut_out(cells, animation)
         if animation.mirror:
             cells = flow.add("scale-frames", images=cells, factor=1, sharpen=0, mirror=True)
         if animation.turns:
@@ -182,8 +230,9 @@ def sprite_set_flow(path: Path) -> Flow:
             right = reference if not animation.like else flow.add(
                 "match-frame-colors", images=samples[animation.like], reference=reference, strength=strength)
             cells = flow.add("match-frame-colors", images=cells, reference=right, measured=shown, strength=strength)
-        frames[name] = flow.add("fit-frames", images=cells, width=0, height=0, threshold=128,
-                                base_rows=figure.foot_rows, **ANCHORS[animation.anchor])
+        rows = figure.head_rows if animation.anchor == "head" else figure.foot_rows
+        frames[name] = flow.add("fit-frames", images=cells, width=0, height=0, threshold=128, base_rows=rows,
+                                **ANCHORS[animation.anchor])
 
     def finished(name: str, without: tuple[str, ...] = ()) -> Step:
         animation, images = figure.animations[name], frames[name]

@@ -241,6 +241,20 @@ class AnimationFrameTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "sizes differ"):
             compare_frames(paths, None, CompareFramesConfig())
 
+    def test_top_keeps_a_head_in_place_while_the_feet_pass(self):
+        frames = []
+        for foot in (0, 12, 24):
+            frame = Image.new("RGBA", (40, 40))
+            frame.paste("red", (12 + foot // 4, 4, 20 + foot // 4, 12))
+            frame.paste("blue", (4 + foot, 12, 8 + foot, 30))
+            frames.append(frame)
+        result = list(fit_frames(self.save(*frames), FitFramesConfig(width=0, height=0, anchor="top", floor=True, base_rows=8)))
+        heads = [frame.crop((0, 0, frame.width, 8)).getbbox() for frame in result]
+        self.assertEqual(len(set(heads)), 1)
+        middle = result[0].width // 2
+        self.assertEqual((heads[0][0] - middle, heads[0][2] - middle), (-4, 4))
+        self.assertEqual({frame.height for frame in result}, {26})
+
     def test_footing_finds_the_ticks_that_keep_the_standing_foot_in_place(self):
         frames = []
         for step in range(4):
@@ -256,6 +270,8 @@ class AnimationFrameTests(unittest.TestCase):
         # From the last frame to the first the other foot takes over, and this one is gone.
         self.assertEqual([frame["slide"] for frame in report["frames"]], [3, 3, 0, None])
         self.assertEqual((report["holds_that_fit"], report["slide"]), ([2, 2, 2, 5], 6))
+        # 18 pixels in the 8 ticks that it stands.
+        self.assertEqual(report["speed_that_fits"], 2.25)
         self.assertEqual(report["frames"][0]["foot"], (4, 14))
         _, backwards = check_footing(paths, timeline, CheckFootingConfig(speed=-3))
         self.assertEqual({frame["slide"] for frame in backwards["frames"][:3]}, {None})

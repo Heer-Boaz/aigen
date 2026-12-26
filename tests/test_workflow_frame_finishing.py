@@ -146,6 +146,10 @@ class FrameFinishingTests(unittest.TestCase):
         self.assertEqual(parse_placements("1 1 2 over 3 4 5 over 6 7 8 9")[1].over, ((3, 4, 5), (6, 7, 8, 9)))
         self.assertEqual(parse_placements("1 1 2 at 3 4 over 5 6 7")[1], PartPlacement(1, 2, 0, False, False, ((5, 6, 7),), (3, 4)))
         self.assertEqual(parse_picks("1-3 2, 3-2"), (1, 2, 3, 2, 3, 2))
+        self.assertEqual(parse_picks("1-12/4 9-1/4"), (1, 5, 9, 9, 5, 1))
+        for wrong in ("1-4/0", "1-4/", "/2"):
+            with self.assertRaisesRegex(ValueError, "Not a frame"):
+                parse_picks(wrong)
         self.assertEqual(parse_holds("3", 2), (3, 3))
         for parse, text, message in (
             (parse_offsets, "1 2", "Frame 1 needs"), (parse_offsets, "1 0 0\n1 1 1", "listed twice"),

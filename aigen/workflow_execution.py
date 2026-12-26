@@ -76,7 +76,7 @@ from aigen.workflow_document_io import save_workflow_document
 from aigen.workflow_graph import (
     ResizeNode,
     ColorTransferNode,
-    AlphaThresholdNode,
+    AlphaThresholdNode, RemoveBackgroundNode,
     PaletteReductionNode,
     ArtifactType,
     ExtractVideoFramesNode, ExportFramesNode,
@@ -1203,7 +1203,8 @@ def _run_generated_node(
             from aigen.workflow_animation_execution import execute_animation_node
 
             return execute_animation_node(node, inputs, staging, progress=node_progress)
-        if isinstance(node, (ResizeNode, ColorTransferNode, AlphaThresholdNode, PaletteReductionNode)):
+        if isinstance(node, (ResizeNode, ColorTransferNode, AlphaThresholdNode, RemoveBackgroundNode, PaletteReductionNode)):
+            from aigen.background_removal import remove_flat_background
             from aigen.generation.image_transforms import apply_alpha_threshold, color_transfer, reduce_palette
             from aigen.image_io import fit_image_canvas, open_image
 
@@ -1223,6 +1224,8 @@ def _run_generated_node(
                         )
                     elif isinstance(node, AlphaThresholdNode):
                         result = apply_alpha_threshold(pixels, node.config.threshold)
+                    elif isinstance(node, RemoveBackgroundNode):
+                        result = remove_flat_background(pixels, node.config.tolerance, node.config.enclosed)
                     else:
                         result = reduce_palette(pixels, node.config.colors)
                     result.save(output)

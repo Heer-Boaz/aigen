@@ -97,6 +97,8 @@ def check_footing(paths: Sequence[Path], timeline: FrameTimeline, config: CheckF
         place.append(place[-1] + config.speed * hold)
     total = sum(abs(record["slide"] or 0) for record in records)
     fitting = [record["ticks_that_fit"] or round(record["ticks"]) for record in records]
+    carried = [(foot.x, hold) for foot, hold in zip(standing, ticks) if foot]
+    fitting_speed = round(-sum(x for x, _ in carried) / sum(hold for _, hold in carried), 2) if carried else None
 
     # Each frame at its place in the world, one below the other, and the first one again at the end.
     boxes = [lower.getchannel("A").getbbox() or (half, 0, half, 0) for lower in feet]
@@ -131,8 +133,9 @@ def check_footing(paths: Sequence[Path], timeline: FrameTimeline, config: CheckF
         draw.text((90, floor - 16), f"fits {record['ticks_that_fit']}", fill=_MUTED)
         draw.rectangle((x + (half + foot.left) * zoom, floor + 1, x + (half + foot.right) * zoom - 1, floor + zoom), fill=_GOLD)
     draw.text((10, 6), f"FOOTING    speed {config.speed:g}    /    {sum(ticks):g} ticks    /    slides {total:g} px in all", fill=_CYAN)
-    draw.text((10, 24), f"Holds that fit    {' '.join(map(str, fitting))}", fill=_GOLD)
-    return image, {"speed": config.speed, "ticks": sum(ticks), "slide": round(total, 2), "holds_that_fit": fitting, "frames": records}
+    draw.text((10, 24), f"Speed that fits these ticks    {fitting_speed or 'none'}    /    holds that fit this speed    {' '.join(map(str, fitting))}", fill=_GOLD)
+    return image, {"speed": config.speed, "ticks": sum(ticks), "slide": round(total, 2), "speed_that_fits": fitting_speed,
+                   "holds_that_fit": fitting, "frames": records}
 
 
 def _lab(rgb: np.ndarray) -> np.ndarray:

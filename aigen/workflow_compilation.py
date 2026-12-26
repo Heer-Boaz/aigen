@@ -38,7 +38,7 @@ from aigen.workflow_frame_finishing import CompiledFrameExport, check_frame_tabl
 from aigen.workflow_graph import (
     ResizeNode, ResizeConfig,
     ColorTransferNode, ColorTransferConfig,
-    AlphaThresholdNode, AlphaThresholdConfig,
+    AlphaThresholdNode, AlphaThresholdConfig, RemoveBackgroundNode, RemoveBackgroundConfig,
     PaletteReductionNode, PaletteReductionConfig,
     AnimeGenI2VNode,
     AnimeGenI2VConfig,
@@ -237,6 +237,7 @@ CompiledNodeConfig: TypeAlias = (
     | ResizeConfig
     | ColorTransferConfig
     | AlphaThresholdConfig
+    | RemoveBackgroundConfig
     | PaletteReductionConfig
     | BindMaskConfig
     | SamSegmentConfig
@@ -406,7 +407,7 @@ def compile_workflow_run(
 def execution_config_payload(config: CompiledNodeConfig) -> dict[str, object]:
     if isinstance(config, AnimationConfig):
         return config.model_dump(mode="json")
-    if isinstance(config, (BindMaskConfig, SamSegmentConfig, ResizeConfig, ColorTransferConfig, AlphaThresholdConfig, PaletteReductionConfig)):
+    if isinstance(config, (BindMaskConfig, SamSegmentConfig, ResizeConfig, ColorTransferConfig, AlphaThresholdConfig, RemoveBackgroundConfig, PaletteReductionConfig)):
         return config.model_dump(mode="json")
     if isinstance(config, CompiledCharacterRefineConfig):
         settings = config.settings
@@ -509,7 +510,7 @@ def _compile_node_config(node: WorkflowNode, *, input_ports: Collection[str]) ->
     if isinstance(node, AnimationNode):
         check_frame_table(node)
         return node.config
-    if isinstance(node, (BindMaskNode, ResizeNode, ColorTransferNode, AlphaThresholdNode, PaletteReductionNode)):
+    if isinstance(node, (BindMaskNode, ResizeNode, ColorTransferNode, AlphaThresholdNode, RemoveBackgroundNode, PaletteReductionNode)):
         return node.config
     if isinstance(node, SamSegmentNode):
         from aigen.workflow_mask_execution import sam_segmentation_arguments

@@ -134,12 +134,14 @@ Padding is measured in output pixels on all four sides.
 | `centroid` | Balance all visible pixels equally. An extended limb or a thin attachment has less influence on the center. Useful for airborne poses. |
 | `bottom` | Align the bottom of the visible bounds and center their width. |
 | `base` | Align the bottom and center the span of the lowest `base_rows` source rows. Useful when a long overhang shifts the center of the whole pose. |
+| `top` | Align the top and center the pixels of the highest `base_rows` source rows, a head. Useful for a walk or a run whose poses were cut one by one: the head stays and the feet pass below it. |
 
 `floor` puts every frame on its lowest visible pixel and leaves the anchor
 the horizontal position. Use it with `canvas` for a jump that the game moves
-up itself, and with `centroid` for a body that falls or lies.
+up itself, with `centroid` for a body that falls or lies, and with `top` for a
+walk.
 
-For the four visible anchors and `floor`, `threshold` determines the bounds.
+For the five visible anchors and `floor`, `threshold` determines the bounds.
 Empty frames keep their place. Use **nearest** for pixel art, **box** to average
 areas when shrinking and **lanczos** for smooth resizing. A nonzero
 `hard_alpha` makes the resized alpha binary at the specified value.
@@ -186,7 +188,8 @@ the game does. The marks on the floor are 10 pixels apart. Gold is under the
 foot that carries the figure, and that foot should stay at its mark. `slides`
 is how far it goes over the floor in that frame. `Holds that fit` are the ticks
 per frame that keep it in place at this speed, ready for **Time frames**. A
-walk that looks like skating has other holds. The foot is found again in the
+walk that looks like skating has other holds. `Speed that fits` is the other way
+around: how fast the game should move a figure that keeps these ticks. The foot is found again in the
 next frame by its pixels, at most its own length away. When the figure has no
 foot on the floor, or draws it quite differently, the frame says so and keeps
 its ticks. Look at the picture before you take over the numbers.
@@ -206,6 +209,7 @@ flies or glows. It stays in the middle while frames grow and shrink.
 
 | Node | Controls |
 | --- | --- |
+| Cut out frames (`cut-out-frames`) | Cuts the figure from any background, in every frame, with a local model for drawn figures. For video frames, a drawing with a scene, or white clothes on white paper. `grow` makes the cut wider in pixels, or closer when it is negative. `min_area` drops loose things with fewer pixels, such as what a video model invents beside a figure. It needs the GPU for a moment. Small sprites on a sheet of one color need **Remove flat background** ([Image transforms](workflows.md#image-transforms-and-folder-processing)) before the split. |
 | Scale frames (`scale-frames`) | One `factor` for all frames, averaged over whole areas. `sharpen` is a percentage, 0 for none. Alpha from `threshold` up becomes opaque, the rest transparent. `mirror` swaps left and right. A whole factor above 1 with `sharpen` 0 enlarges pixels. `keep_pivot` is for frames that are already aligned, see below. |
 | Turn frames (`turn-frames`) | `turns`: a line `number angle` per frame, in degrees counterclockwise around the middle of the frame. Repeat a drawing with **Pick frames**, such as `1 1 1 1`, to turn it in steps. Do it at full size, before **Scale frames**. |
 | Nudge frames (`nudge-frames`) | `offsets`: a line `number x y` per frame, in pixels to the right and down. Frames grow as with **Overlay part**. |
@@ -214,7 +218,7 @@ flies or glows. It stays in the middle while frames grow and shrink.
 | Trim frames (`trim-frames`) | Cuts each frame close to its figure, with the `pivot` still in the middle. With `together` all frames get one size. Indexed frames stay indexed. |
 | Make palette (`make-palette`) | One palette of at most `colors` for all connected frames and images. `bits` is what the machine has per channel. The output is a picture of the colors. |
 | Apply palette (`apply-palette`) | Writes indexed PNG frames with the colors of the `palette` picture. Index 0 is transparent. Put it near the end: after it, only trimming, picking and timing leave the frames indexed. |
-| Pick frames (`pick-frames`) | `frames`: the chosen frames in their order, such as `1-4 8 1` or `4-1`. They keep the time that they stay. |
+| Pick frames (`pick-frames`) | `frames`: the chosen frames in their order, such as `1-4 8 1` or `4-1`. `1-48/4` takes every fourth, for a video. They keep the time that they stay. |
 | Time frames (`time-frames`) | `holds`: the ticks that each frame stays at `fps`, one number or one per frame. `repeat` plays the sequence more often. |
 | Export frames (`export-frames`) | Writes a file per frame. `{number}` counts from `first` and may come more than once in `filename`. The directory is relative to the workflow file. Existing files are protected, unless `replace` is on. `max_width` and `max_height` refuse frames that do not fit their place in video memory; 0 is no limit. |
 
@@ -228,6 +232,7 @@ planted feet get the same pixels in every frame and on every sheet. Aligned afte
 `assets/workflows/` holds examples.
 
 - `sprite-set.toml`: the coin as an animation and as a single picture that turns, see below. It needs nothing else.
+- `drawing-to-video.json`: a drawing that walks, for [an animation from one drawing](#from-one-drawing-to-an-animation). It needs the AnimeGen model.
 
 These read art from a checkout of `gamecart-2023` beside this one.
 
@@ -299,13 +304,15 @@ without = ["hat"]
 ```bash
 .venv/bin/aigen workflow run --input hero.toml                          # writes all pictures
 .venv/bin/aigen workflow run --input hero.toml --save idle=/tmp/idle.png  # shows one animation
+.venv/bin/aigen workflow run --input hero.toml --save walk-source=/tmp/all.png  # what `frames` chooses from
 .venv/bin/aigen workflow run --input hero.toml --save walk=/tmp/walk.apng  # plays it as long as the game does
 .venv/bin/aigen workflow run --input hero.toml --save overview=/tmp/all.png --save overview=/tmp/all.json
 .venv/bin/aigen workflow run --input hero.toml --save walk-footing=/tmp/floor.png
 .venv/bin/aigen workflow new --from hero.toml --output hero.json        # a workflow for the editor
 ```
 
-`overview` is **Compare animations** for the whole file. What has no floor
+`walk-source` is all that the sheet or the video of `walk` has, with the numbers to
+choose from in `frames`. `overview` is **Compare animations** for the whole file. What has no floor
 comes in `overview-middle` when the file has both. An animation with a `speed`
 gets **Check footing** under its name with `-footing`.
 
@@ -320,26 +327,86 @@ each picture that needs one, with the number that is in its file name.
 | `size` | Of the finished pictures, 1 for the pixels of the tables. |
 | `max_width`, `max_height` | A larger picture stops the export. |
 | `colors`, `bits`, `sharpen` | One palette for all pictures, as in **Make palette**, and the sharpening of **Scale frames**. |
-| `foot_rows` | How many rows of the drawing count as the feet. |
+| `foot_rows`, `head_rows` | How many rows of the drawing count as the feet, and as the head: 14 and 40 for a drawing of a few hundred pixels, a few for a small sprite. |
 | `fps` | Ticks per second of the game, 60 by default. |
 | `[reference]` | `image` and `area`: a picture in the right colors. Every sheet comes `strength` closer to it. |
 | `[parts.NAME]` | `image`, `area` (a box or an outline), `threshold` and `min_area` cut it out. `scale` brings it to the pixels of the figure. `origin` is the point on its picture that `at` counts from. Parts come over each other in the order of the file. |
 
 | For an animation | |
 | --- | --- |
-| `sheet`, `columns`, `rows`, `threshold`, `min_area` | How **Split sprite sheet** cuts the poses. |
+| `sheet`, `columns`, `rows`, `threshold`, `min_area` | How **Split sprite sheet** cuts the poses. `min_area` also counts for a video. |
+| `auto` | Instead of columns and rows, for a sheet with loose poses in rows of any length: `true` takes everything that stands apart, and `frames` chooses from that. |
 | `areas` | Instead of columns and rows, for drawings that are not in a grid: a line per picture, a box or an outline. |
-| `frames`, `first` | Which cells to use, such as `2-4`, and the number of the first picture. |
+| `video` | Instead of a sheet: a video of the figure, which is cut out of every frame. `frames` chooses from its frames. |
+| `background` | `transparent`, or `flat` for a sheet on one color, with `tolerance` and `enclosed` as in **Remove flat background**. `scene` is for anything else and cuts out as **Cut out frames** does, with `grow`. Also for `[reference]` and `[parts.NAME]`. |
+| `frames`, `first` | Which cells or video frames to use, such as `2-4` or `9-48/4` for every fourth, and the number of the first picture. |
 | `turns` | Lines `number angle`: turns the drawing counterclockwise around the middle of its cell or area. |
 | `holds`, `speed` | The ticks that each picture stays, one number or one per picture, to play it. `speed` is how many finished pixels the game moves it per tick, to the right. |
 | `scale`, `mirror` | How large the figure is drawn here, and whether it looks the other way. |
-| `anchor` | What stays in the middle: the `feet`, in the air the middle of the `cell`, or for a fall the middle of the `body`. `middle` is for what has no floor: the middle of its cell or area, in both directions. |
+| `anchor` | What stays in the middle: the `feet`, the `head` for a walk whose poses were cut one by one, in the air the middle of the `cell`, or for a fall the middle of the `body`. `middle` is for what has no floor: the middle of its cell or area, in both directions. |
 | `offsets` | Lines `number x y`, or `1-4 x y` for several pictures: moves the figure to the right and down, to keep a head on its way when a foot goes out. Leave feet that stand still at zero, or they slide. |
 | `pivots` | Lines `number x y` in finished pixels: the pivot comes so far right of the feet. For a wide pose that would not fit; the game adds it back. |
 | `like`, `measure` | For a sheet in quite different colors: picture `measure` should look like the first one of that animation. |
 | `parts.NAME` | Lines `number x y [angle] [behind] [mirror] [at x y] [over ...]` as in **Overlay part**, from the middle of the feet and the lowest pixel, or from the `middle`. `offsets` do not change them. |
 
 `[variants.NAME]` takes the pictures of an animation again: `of`, `frames`, and `without` some parts.
+
+### Old sprite sheets
+
+A sheet from an old game mostly has one background color and loose poses in
+rows of any length. Let `auto` cut it, look up the numbers, and choose.
+
+```toml
+output = "../res/img/hero"
+sharpen = 0                                 # it is small already
+foot_rows = 3
+head_rows = 9
+
+[animations.walk]
+sheet = "hero_sheet.png"
+background = "flat"
+auto = true
+min_area = 12                               # specks and letters are smaller
+frames = "67-83"
+scale = 1
+anchor = "head"
+speed = 0.4
+```
+
+### From one drawing to an animation
+
+A video model moves a single drawing. `assets/workflows/drawing-to-video.json`
+does so with two seeds and numbers the frames. Your drawing shows the whole
+figure from the side that the game needs, on a plain background, with room
+around it: a figure that walks out of the picture is lost.
+
+```bash
+.venv/bin/aigen workflow run --input assets/workflows/drawing-to-video.json \
+  --set drawing.path=hero_side.png --set "video-1.prompt=He walks to the left." \
+  --save video-1=hero_walk.mp4 --save frames-1=/tmp/frames.png
+```
+
+The prompt is one short movement, as in [AI prompting guidelines](AI-PROMPTING-GUIDELINES.md).
+Keep the 8 steps: with 4, quick arms and legs become transparent. A video takes
+some four minutes on 16 GB. Look at the frames before you go on. The figure
+stands still at first, and a model can invent something that was never there.
+
+Then the video is a source like any sheet:
+
+```toml
+[animations.walk]
+video = "hero_walk.mp4"
+frames = "35-48/2"                          # one step, every other frame
+min_area = 5000                             # drops what lies beside the figure
+scale = 0.14
+anchor = "head"
+holds = "7"
+speed = -0.4
+```
+
+Choose the last frame just before the pose of the first one comes back. When
+both legs look the same, one step is enough for a loop. `walk-footing` then says
+how fast the game should move the figure.
 
 ## Quick work from the command line
 

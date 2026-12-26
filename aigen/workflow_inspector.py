@@ -24,7 +24,7 @@ from aigen.workflow_graph import (
     FramePostprocessNode,
     ImagesToFramesNode, InspectSpriteSheetNode, SplitSpriteSheetNode, FitFramesNode,
     PackSpriteSheetNode, InspectFramesNode, CompareFramesNode, CheckFootingNode, CompareAnimationsNode,
-    ScaleFramesNode, TurnFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
+    CutOutFramesNode, ScaleFramesNode, TurnFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
     ApplyPaletteNode, OverlayPartNode, TrimFramesNode, PickFramesNode, TimeFramesNode, ExportFramesNode,
     ImageEditNode,
     LoraSourceNode,
@@ -32,7 +32,7 @@ from aigen.workflow_graph import (
     BindMaskNode, SamSegmentNode, CharacterRefineNode,
     ImageSelectionNode,
     ImagePostprocessNode, ImageSourceNode, ImageExportNode,
-    AlphaThresholdNode, ColorTransferNode, ResizeNode, PaletteReductionNode,
+    AlphaThresholdNode, RemoveBackgroundNode, ColorTransferNode, ResizeNode, PaletteReductionNode,
     VosrPostprocessConfig,
     WorkflowGraph,
     WorkflowNode,
@@ -382,7 +382,7 @@ def _visible_config_fields(node: WorkflowNode) -> tuple[str, ...]:
             hidden.add("threshold")
         if node.config.anchor in ("bottom", "base"):
             hidden.add("floor")
-        if node.config.anchor != "base":
+        if node.config.anchor not in ("base", "top"):
             hidden.add("base_rows")
     if isinstance(node, ScaleFramesNode) and not node.config.keep_pivot:
         hidden.add("pivot")
@@ -412,13 +412,15 @@ def node_description(node: WorkflowNode) -> str:
     if isinstance(node, SplitSpriteSheetNode):
         return "Read across, then down. Grid cuts exact cells. Components assigns alpha regions to cells, keeping overhangs. Auto centers one separate region per frame. Areas cuts what you list, one line per frame: left top right bottom, or the points x y x y x y of an outline. Count 0 takes all. A positive count checks Auto or limits grid cells. Margin, spacing and cell size are in pixels; cell size 0 divides the sheet. Room is a part of a cell that Components keeps free on every side, so that a longer reach in one frame leaves the others as they are."
     if isinstance(node, FitFramesNode):
-        return "Use one scale. Canvas keeps motion. Center and bottom use visible bounds. Centroid balances visible pixels. Base centers the lowest visible rows. Floor also puts each frame on its lowest visible pixel with canvas, center or centroid. A zero axis is automatic. Set both to 0 for natural scale. Hard alpha 0 preserves soft edges."
+        return "Use one scale. Canvas keeps motion. Center and bottom use visible bounds. Centroid balances visible pixels. Base centers the lowest visible rows, and Top the highest, by all their pixels: a head. Base rows is how many. Floor also puts each frame on its lowest visible pixel with canvas, center, centroid or top. A zero axis is automatic. Set both to 0 for natural scale. Hard alpha 0 preserves soft edges."
     if isinstance(node, PackSpriteSheetNode):
         return "Place equal-size frames in a transparent PNG. Margin surrounds the sheet and spacing separates cells. Use Fit frames first for mixed sizes."
     if isinstance(node, InspectFramesNode):
         return "Check visible bounds, disconnected areas, edges and alignment. Base rows measure the lowest visible band. Tile size only affects the report."
     if isinstance(node, ScaleFramesNode):
         return "Scale every frame by one factor, averaging whole areas. Give each sheet the factor that makes its figures as large as on the others. Alpha from the threshold up becomes opaque, the rest transparent. Mirror swaps left and right. Keep pivot is for frames that are already aligned: the middle of their bottom edge, or of the frame, stays exactly between two pixels, so that planted feet get the same pixels in every frame and sheet. Whole factors above 1 enlarge pixels."
+    if isinstance(node, CutOutFramesNode):
+        return "Cut the figure out of every frame, whatever is behind it. A local model for drawn figures finds it. Use it for video frames and for drawings with a scene or a white figure on white paper. Grow makes the cut wider in pixels, or closer when it is negative, to lose a light edge. Minimum area drops loose things with fewer pixels, such as a shadow or something that a video model invented. A sheet of small sprites on one color needs Remove flat background instead."
     if isinstance(node, TurnFramesNode):
         return "Turn single frames around their middle. One line per frame: number angle, in degrees counterclockwise. All frames get one size that holds the figure at any angle. Turn at full size, before Scale frames. To turn one drawing in steps, repeat it first with Pick frames, such as 1 1 1 1."
     if isinstance(node, CheckFootingNode):
@@ -438,7 +440,7 @@ def node_description(node: WorkflowNode) -> str:
     if isinstance(node, TrimFramesNode):
         return "Cut each frame close to its figure. The middle of the bottom edge, or of the frame, stays in the middle, so a game can draw every frame at the same place. Frames get different sizes, or one size with Together."
     if isinstance(node, PickFramesNode):
-        return "Choose frames and their order, such as 1-4 8 1. A range may run back, such as 4-1. Frames keep the time that they stay. Audio is dropped."
+        return "Choose frames and their order, such as 1-4 8 1. A range may run back, such as 4-1. 1-48/4 takes every fourth frame. Frames keep the time that they stay. Audio is dropped."
     if isinstance(node, TimeFramesNode):
         return "Set how many ticks each frame stays, at FPS ticks a second: one number for all, or one for each. Repeat plays the sequence more often, to judge a loop. Audio is dropped."
     if isinstance(node, ExportFramesNode):
@@ -455,6 +457,8 @@ def node_description(node: WorkflowNode) -> str:
         return "Fit keeps proportions within the bounds. Pad adds transparent margins. Crop fills the canvas and trims the edges. Stretch forces the exact size. Set one dimension to 0 for automatic sizing."
     if isinstance(node, AlphaThresholdNode):
         return "Alpha below the threshold (0–255) becomes transparent. At or above it, pixels become opaque. RGB stays unchanged."
+    if isinstance(node, RemoveBackgroundNode):
+        return "Make a background of one color transparent, such as that of an old sprite sheet. It is the color that the edge of the picture shows most. Tolerance is how far a color may differ per channel, for a photographed or compressed picture. The background goes where it reaches the edge, so that an outline or an eye in the same color stays. Enclosed also takes it from inside a figure, such as between an arm and the body."
     if isinstance(node, PaletteReductionNode):
         return "Limit visible RGB colors to 2–256 per image. Keep the original alpha channel."
     paragraphs: list[str] = []

@@ -21,6 +21,13 @@ class AlphaBounds:
     centroid: tuple[int, int] | None = None
 
 
+def top_middle(mask: np.ndarray, rows: int) -> int:
+    """The horizontal center of the highest rows, by all their pixels. A lock of hair then hardly moves a head."""
+    top = int(mask.any(axis=1).argmax())
+    columns = np.count_nonzero(mask[top:top + rows], axis=0)
+    return int((np.arange(columns.size) @ columns + columns.sum() // 2) // columns.sum())
+
+
 def alpha_bounds(mask: np.ndarray, base_rows: int, *, centroid: bool = False) -> AlphaBounds | None:
     """Half-open pixel bounds and the horizontal span of the lowest occupied band."""
     y = np.count_nonzero(mask, axis=1) if centroid else mask.any(axis=1)
@@ -61,10 +68,10 @@ def _placement(path: Path, config: FitFramesConfig) -> _Placement | None:
         width = source.width
         alpha = image_alpha(source)
         if alpha is None:
-            bounds = AlphaBounds((0, 0, *source.size), (0, source.width))
+            mask = np.ones(source.size[::-1], dtype=bool)
         else:
-            bounds = alpha_bounds(np.asarray(alpha) >= config.threshold, config.base_rows,
-                                  centroid=config.anchor == "centroid")
+            mask = np.asarray(alpha) >= config.threshold
+        bounds = alpha_bounds(mask, config.base_rows, centroid=config.anchor == "centroid")
     if bounds is None:
         return None
     left, top, right, bottom = bounds.box
@@ -73,6 +80,8 @@ def _placement(path: Path, config: FitFramesConfig) -> _Placement | None:
     if bounds.centroid is not None:
         x, y = bounds.centroid
         return _Placement(bounds.box, x, bottom if config.floor else y)
+    if config.anchor == "top":
+        return _Placement(bounds.box, top_middle(mask, config.base_rows), bottom if config.floor else top)
     x = sum(bounds.base) // 2 if config.anchor == "base" else (left + right) // 2
     y = (top + bottom) // 2 if config.anchor == "center" and not config.floor else bottom
     return _Placement(bounds.box, x, y)

@@ -100,14 +100,15 @@ def parse_holds(text: str, frames: int | None = None) -> tuple[int, ...]:
 
 
 def parse_picks(text: str, frames: int | None = None) -> tuple[int, ...]:
-    """The numbers of the chosen frames, from numbers and ranges such as `1-4 8 1`."""
+    """The numbers of the chosen frames, from numbers and ranges such as `1-4 8 1`. `1-48/4` takes every fourth."""
     picks: list[int] = []
     for item in text.replace(",", " ").split():
-        ends = _frame_range(item)
-        if ends is None:
+        frames_of, _, step = item.partition("/")
+        ends = _frame_range(frames_of)
+        if ends is None or "/" in item and not (step.isascii() and step.isdigit() and int(step)):
             raise ValueError(f"Not a frame or a range of frames: {item!r}")
-        first, last = ends
-        picks.extend(range(first, last + 1) if first <= last else range(first, last - 1, -1))
+        (first, last), step = ends, int(step or 1)
+        picks.extend(range(first, last + 1, step) if first <= last else range(first, last - 1, -step))
     if not picks:
         raise ValueError("Choose at least one frame")
     wrong = next((number for number in picks if number < 1 or (frames is not None and number > frames)), None)

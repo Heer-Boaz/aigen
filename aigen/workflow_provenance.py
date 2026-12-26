@@ -24,7 +24,7 @@ from aigen.workflow_graph import (
     FramePostprocessNode,
     ImageEditNode,
     CharacterEditNode,
-    CharacterRefineNode, SamSegmentNode,
+    CharacterRefineNode, CutOutFramesNode, SamSegmentNode,
     ImagePostprocessNode,
     Ltx23Node,
     HunyuanI2VNode,
@@ -42,30 +42,37 @@ if TYPE_CHECKING:
     from aigen.workflow_compilation import CompiledNodeConfig
 
 
+def _segmentation_provenance(name: str, engine: str) -> NodeExecutionProvenance:
+    from aigen.keyframe_segmentation import (
+        SEGMENTATION_IMPLEMENTATION_REVISION, DEFAULT_SAM_CHECKPOINT,
+        DEFAULT_SAM2_MODEL, DEFAULT_ANIME_SEGMENTATION_MODEL,
+    )
+    from aigen.runtime_provenance import build_python_runtime_provenance
+
+    path, runtime_packages = {
+        "sam1": (DEFAULT_SAM_CHECKPOINT, ("torch", "torchvision", "segment-anything")),
+        "sam2": (DEFAULT_SAM2_MODEL, ("torch", "torchvision", "transformers", "safetensors")),
+        "anime": (DEFAULT_ANIME_SEGMENTATION_MODEL, ("onnxruntime-gpu", "opencv-python-headless")),
+    }[engine]
+    return _provenance(backend=_component(name, SEGMENTATION_IMPLEMENTATION_REVISION), models=(
+        _component(engine, _path_inventory_revision(path)),
+        _component("segmentation runtime", str(build_python_runtime_provenance(
+            (*runtime_packages, "numpy", "scipy", "pillow"))["fingerprint"])),
+    ))
+
+
 def workflow_node_provenance(node: WorkflowNode, config: CompiledNodeConfig | None = None) -> NodeExecutionProvenance:
+    if isinstance(node, CutOutFramesNode):
+        return _segmentation_provenance("cut-out-frames", "anime")
     if isinstance(node, AnimationNode):
-        revision = "2" if node.kind in (NodeKind.INSPECT_FRAMES, NodeKind.COMPARE_FRAMES, NodeKind.OVERLAY_PART, NodeKind.TRIM_FRAMES) else "1"
+        revision = "2" if node.kind in (NodeKind.INSPECT_FRAMES, NodeKind.COMPARE_FRAMES, NodeKind.CHECK_FOOTING, NodeKind.OVERLAY_PART, NodeKind.TRIM_FRAMES) else "1"
         return _provenance(backend=_component(node.kind.value, revision))
     if isinstance(node, (CharacterEditNode, CharacterRefineNode)):
         return _character_edit_provenance(node, config)
-    if node.kind in (NodeKind.RESIZE, NodeKind.COLOR_TRANSFER, NodeKind.ALPHA_THRESHOLD, NodeKind.PALETTE_REDUCTION, NodeKind.IMAGE_EXPORT):
+    if node.kind in (NodeKind.RESIZE, NodeKind.COLOR_TRANSFER, NodeKind.ALPHA_THRESHOLD, NodeKind.REMOVE_BACKGROUND, NodeKind.PALETTE_REDUCTION, NodeKind.IMAGE_EXPORT):
         return _provenance(backend=_component(node.kind.value, "1"))
     if isinstance(node, SamSegmentNode):
-        from aigen.keyframe_segmentation import (
-            SEGMENTATION_IMPLEMENTATION_REVISION, DEFAULT_SAM_CHECKPOINT,
-            DEFAULT_SAM2_MODEL, DEFAULT_ANIME_SEGMENTATION_MODEL,
-        )
-        from aigen.runtime_provenance import build_python_runtime_provenance
-        path, runtime_packages = {
-            "sam1": (DEFAULT_SAM_CHECKPOINT, ("torch", "torchvision", "segment-anything")),
-            "sam2": (DEFAULT_SAM2_MODEL, ("torch", "torchvision", "transformers", "safetensors")),
-            "anime": (DEFAULT_ANIME_SEGMENTATION_MODEL, ("onnxruntime-gpu", "opencv-python-headless")),
-        }[node.config.engine]
-        return _provenance(backend=_component("SAM segmentation", SEGMENTATION_IMPLEMENTATION_REVISION), models=(
-            _component(node.config.engine, _path_inventory_revision(path)),
-            _component("segmentation runtime", str(build_python_runtime_provenance(
-                (*runtime_packages, "numpy", "scipy", "pillow"))["fingerprint"])),
-        ))
+        return _segmentation_provenance("SAM segmentation", node.config.engine)
     if isinstance(node, ImageEditNode):
         return _image_edit_provenance(node)
     if isinstance(node, (ImagePostprocessNode, FramePostprocessNode)):
