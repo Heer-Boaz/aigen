@@ -405,15 +405,19 @@ Then the video is a source like any sheet:
 ```toml
 [animations.walk]
 video = "hero_walk.mp4"
-frames = "1-32/4"                           # 33 frames; the last one is the first again
+frames = "1-32/2"                           # 16 of the 33 frames; the last one is the first again
 min_area = 5000                             # drops what lies beside the figure
-scale = 0.14
+grow = -1                                   # leaves no white edge
+scale = 0.22
 anchor = "head"
-holds = "7"
-speed = -0.33
+holds = "4 3 4 3 4 3 4 3 4 3 4 3 4 3 4 3"
+speed = -0.89
 ```
 
-`walk-footing` says how fast the game should move the figure.
+`walk-footing` says how fast the game should move the figure. Skip the last
+frame but one: the model often makes it paler. A run needs 25 frames. A
+standing pose and one in full stride are not equally high, so compare the heads
+in `overview` when you choose `scale`.
 
 Loading the model takes minutes and some 64 GB of RAM, a video of 33 frames
 little more than one minute with 16 GB of video memory. Videos with the same
