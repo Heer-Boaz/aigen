@@ -19,6 +19,8 @@ Application tests (including real Textual → CLI → Pixel Art Fixer → cache 
 ```bash
 PYTHONPATH=tests .venv/bin/python -m unittest \
   test_workflow_properties test_workflow_run_state \
+  test_animation_frames test_workflow_animation \
+  test_workflow_frame_finishing test_workflow_frame_player \
   test_flux2_klein_conditioning test_generation_contracts \
   test_image_io_contracts test_vosr_randomness test_qwen_residency \
   test_model_artifact_identity test_workflow_image_flow \

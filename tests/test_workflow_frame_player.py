@@ -19,7 +19,7 @@ from aigen.workflow_frame_player import FramePlayer, FrameScrubber
 from aigen.workflow_media_results import export_media, frame_thumbnail
 from aigen.workflow_results import load_node_result
 from aigen.workflow_results_tui import WorkflowResults
-from aigen.workflow_saves import parse_saves, save_results
+from aigen.workflow_saves import frames_overview, parse_saves, save_results
 from aigen.workflow_templates import animation_workflow_template
 from test_workflow_properties import open_editor
 
@@ -81,6 +81,19 @@ class AnimatedExportTests(unittest.TestCase):
         self.assertTrue(paths[1].read_bytes().startswith(b"PK"))
         with Image.open(paths[2]) as overview:
             self.assertEqual(overview.n_frames, 1)
+
+    def test_batch_overview_uses_exif_and_checks_every_source(self):
+        source = self.root / "tall.png"
+        exif = Image.Exif()
+        exif[274] = 6
+        Image.new("RGB", (13, 7), "red").save(source, exif=exif)
+        files = {source.name: source}
+        checksums = [sha256_file(source)]
+        overview = frames_overview(files, checksums=checksums, upright=False)
+        self.assertEqual(overview.size, (7 * 8 + 4, 13 * 8 + 16))
+        Image.new("RGB", (13, 7), "green").save(source, exif=exif)
+        with self.assertRaisesRegex(ValueError, "changed"):
+            frames_overview(files, checksums=checksums, upright=False)
 
 
 class FramePlayerTests(unittest.IsolatedAsyncioTestCase):

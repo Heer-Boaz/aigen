@@ -7,9 +7,9 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 from pydantic import ValidationError
 
-from aigen.artifact_actions import export_artifact
+from aigen.artifact_actions import atomic_export, export_artifact
 from aigen.frame_export import export_frame_sequence
-from aigen.image_io import image_alpha, open_image
+from aigen.image_io import frame_size, open_image, oriented_image_size, resampling_pixels
 from aigen.manifest_io import atomic_write_json
 from aigen.workflow_artifacts import (
     ImageArtifact, ImageBatchArtifact, ImageSequenceArtifact, MaskArtifact, VideoArtifact,
@@ -80,55 +80,72 @@ def save_results(manifests: Mapping[str, Path], saves: Sequence[tuple[NodePortRe
         result = load_node_result(manifests[port.node_id])
         artifact = result.outputs[port.port]
         path = path.expanduser().resolve()
-        if path.suffix == ".json":
+        suffix = path.suffix.lower()
+        if suffix == ".json":
             measured = result.details.measured_outputs.get(port.port, {}) if result.details else {}
             path.parent.mkdir(parents=True, exist_ok=True)
             atomic_write_json(path, measured.get("report", measured), sort_keys=False)
             continue
         if isinstance(artifact, (ImageArtifact, MaskArtifact, VideoArtifact)):
-            export_artifact(Path(artifact.path), path, replace=True)
+            export_artifact(Path(artifact.path), path, expected_sha256=artifact.content_sha256, replace=True)
             continue
         if isinstance(artifact, ImageBatchArtifact):
             files = {name: Path(image.path) for name, image in artifact.images.items()}
+            checksums = tuple(image.content_sha256 for image in artifact.images.values())
         elif isinstance(artifact, ImageSequenceArtifact):
-            if path.suffix.lower() in (".apng", ".zip"):
+            if suffix in (".apng", ".zip"):
                 export_frame_sequence(artifact, path, replace=True)
                 continue
             files = {f"{number}{Path(file).suffix}": Path(file) for number, file in enumerate(artifact.paths, 1)}
+            checksums = artifact.frame_sha256s
         else:
             raise ValueError(f"{port.node_id}.{port.port} is {artifact.type}, which is not a file")
-        if path.suffix:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            frames_overview(files).save(path)
+        if suffix:
+            image_format = Image.registered_extensions().get(suffix)
+            if image_format not in Image.SAVE:
+                raise ValueError(f"Unknown overview format {suffix}. Use an image extension such as .png")
+            overview = frames_overview(files, checksums=checksums, upright=isinstance(artifact, ImageSequenceArtifact))
+            with atomic_export(path, replace=True) as output:
+                overview.save(output, format=image_format)
         else:
-            for name, file in files.items():
-                export_artifact(file, path / name, replace=True)
+            for index, (name, file) in enumerate(files.items()):
+                checksum = checksums[index] if checksums is not None else None
+                export_artifact(file, path / name, expected_sha256=checksum, replace=True)
 
 
-def frames_overview(files: Mapping[str, Path]) -> Image.Image:
+def frames_overview(files: Mapping[str, Path], *, checksums: Sequence[str | None] | None = None,
+                    upright: bool = True) -> Image.Image:
     """All images at one look: on a plain color, on one floor, with their names, and small ones enlarged."""
-    images = []
+    # Keep one decoded source beside the fixed-size overview. Raw image batches may have EXIF orientation.
+    width = height = 0
     for file in files.values():
-        with open_image(file) as image:
-            images.append(image.convert("RGBA") if image_alpha(image) is not None else image.convert("RGB"))
-    width, height = max(image.width for image in images), max(image.height for image in images)
+        if upright:
+            w, h = frame_size(file)
+        else:
+            with Image.open(file) as header:
+                w, h = oriented_image_size(header)
+        width, height = max(width, w), max(height, h)
     label, gap = 12, 4
     best = 0.0, 1
-    for columns in range(1, len(images) + 1):
-        rows = -(-len(images) // columns)
+    for columns in range(1, len(files) + 1):
+        rows = -(-len(files) // columns)
         scale = min((OVERVIEW_SIZE[0] / columns - gap) / width, (OVERVIEW_SIZE[1] / rows - gap - label) / height)
-        best = max(best, (scale, columns), key=lambda choice: choice[0])
+        if scale > best[0]:
+            best = scale, columns
     scale, columns = best
     scale = min(int(scale), 8) if scale >= 1 else scale
     cell = max(1, round(width * scale)) + gap, max(1, round(height * scale)) + gap + label
-    sheet = Image.new("RGB", (cell[0] * columns, cell[1] * -(-len(images) // columns)), (70, 90, 110))
+    sheet = Image.new("RGB", (cell[0] * columns, cell[1] * -(-len(files) // columns)), (70, 90, 110))
     draw = ImageDraw.Draw(sheet)
-    for index, (name, image) in enumerate(zip(files, images, strict=True)):
+    for index, (name, file) in enumerate(files.items()):
         x, y = index % columns * cell[0], index // columns * cell[1]
-        size = max(1, round(image.width * scale)), max(1, round(image.height * scale))
-        if size != image.size:
-            image = image.resize(size, Image.Resampling.NEAREST if scale >= 1 else Image.Resampling.LANCZOS)
-        place = x + (cell[0] - image.width) // 2, y + cell[1] - gap - image.height
-        sheet.paste(image, place, image if image.mode == "RGBA" else None)
+        checksum = checksums[index] if checksums is not None else None
+        with open_image(file, expected_sha256=checksum) as image:
+            image = resampling_pixels(image)
+            size = max(1, round(image.width * scale)), max(1, round(image.height * scale))
+            if size != image.size:
+                image = image.resize(size, Image.Resampling.NEAREST if scale >= 1 else Image.Resampling.LANCZOS)
+            place = x + (cell[0] - image.width) // 2, y + cell[1] - gap - image.height
+            sheet.paste(image, place, image if image.mode == "RGBA" else None)
         draw.text((x + 2, y), Path(name).stem, (255, 255, 255))
     return sheet

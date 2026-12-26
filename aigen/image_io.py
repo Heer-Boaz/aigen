@@ -30,10 +30,16 @@ def open_image(path: Path, *, expected_sha256: str | None = None,
 
 
 def oriented_image_size(image: Image.Image) -> tuple[int, int]:
-    """Read display dimensions without decoding image pixels."""
+    """Read display dimensions, including any EXIF orientation."""
     if image.getexif().get(274) in (5, 6, 7, 8):
         return image.height, image.width
     return image.size
+
+
+def frame_size(path: str | Path) -> tuple[int, int]:
+    """Generated frames are already upright. Asking for EXIF would decode the entire PNG."""
+    with Image.open(path) as header:
+        return header.size
 
 
 def image_alpha(image: Image.Image) -> Image.Image | None:
@@ -58,14 +64,19 @@ def load_thumbnail(path: Path, size: tuple[int, int], *, expected_sha256: str | 
         return source.convert("RGB")
 
 
+def resampling_pixels(image: Image.Image) -> Image.Image:
+    """Resolve indexed colors and color keys before filtering or resizing."""
+    if image.mode in ("RGB", "RGBA") and "transparency" not in image.info:
+        return image
+    return image.convert("RGBA" if "A" in image.getbands() or "transparency" in image.info else "RGB")
+
+
 def fit_image_canvas(
     image: Image.Image, size: tuple[int, int], mode: str, *,
     pad_color: str | None = "white", stretch_resample: Image.Resampling | None = None,
 ) -> Image.Image:
     """Fit an image to pixel bounds. A missing axis (0) always preserves aspect."""
-    # Indexed pixels would force nearest-neighbor and lose color-key transparency.
-    if image.mode not in ("RGB", "RGBA") or "transparency" in image.info:
-        image = image.convert("RGBA" if "A" in image.getbands() or "transparency" in image.info else "RGB")
+    image = resampling_pixels(image)
     if image.size == size:
         return image
     if mode in ("fit", "pad") or 0 in size:

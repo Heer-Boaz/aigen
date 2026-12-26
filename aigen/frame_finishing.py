@@ -1,7 +1,7 @@
 """Bring drawn animation frames to the size, colors and palette of a game."""
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from itertools import groupby
 import re
@@ -143,7 +143,7 @@ def trim_frame(image: Image.Image, pivot: str) -> Image.Image:
 
 
 def _visible(image: Image.Image) -> np.ndarray:
-    pixels = np.asarray(image.convert("RGBA"))
+    pixels = np.asarray(image if image.mode == "RGBA" else image.convert("RGBA"))
     return pixels[..., :3][pixels[..., 3] >= 128]
 
 
@@ -165,7 +165,7 @@ def match_frame_colors(measured: Image.Image, reference: Image.Image, strength: 
     return np.concatenate([*curves, levels]).clip(0, 255).astype(np.uint8).tolist()
 
 
-def make_palette(images: Sequence[Image.Image], colors: int, bits: int) -> Image.Image:
+def make_palette(images: Iterable[Image.Image], colors: int, bits: int) -> Image.Image:
     """One palette for the visible pixels of all images, as a picture of 16 colors a row."""
     pixels = np.concatenate([_visible(image) for image in images])
     if not len(pixels):

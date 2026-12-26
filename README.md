@@ -317,9 +317,12 @@ settings, input previews, run history, logs, and original-file open/export.
 See [the workflow guide](docs/workflows.md) for the complete sequence.
 
 **New workflow → Sprite animation** opens a runnable example with a spinning
-coin. Replace the sheet to split, align, scale and repack your own frames.
-The [animation guide](docs/animation.md) includes loop checks, A/B comparisons
-and a workflow for loose frames. These operations run locally on the CPU.
+coin. Replace the sheet to inspect, cut, align, scale and repack your own frames.
+Open **Results** on **Align and scale** to play or step through the animation.
+On **Check loop seam**, choose **Play A/B** to see the last and first frames
+side by side. The [animation guide](docs/animation.md) covers timed APNG export,
+comparison, palettes, loose parts and running the same graphs from Python.
+These operations run locally on the CPU.
 
 `New video flow` retains the AnimeGen template: generate and post-process
 first/last keyframes, generate a video, create a contact sheet, extract frames,
@@ -339,6 +342,7 @@ The same documents can be managed without the TUI:
 .venv/bin/aigen workflow new --template animation --output animation.json
 .venv/bin/aigen workflow nodes
 .venv/bin/aigen workflow run --input animation.json --save fit=aligned.png
+.venv/bin/aigen workflow run --input animation.json --save fit=loop.apng --save inspect=bounds.json
 ```
 While generation runs, the status line shows the backend's complete progress
 snapshot: progress bar, percentage, completed steps, phase, ETA, elapsed time,

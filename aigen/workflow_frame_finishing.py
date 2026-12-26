@@ -1,7 +1,7 @@
 """Run the workflow nodes that finish animation frames for a game."""
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from itertools import accumulate
@@ -14,7 +14,7 @@ from aigen.frame_finishing import (
     apply_palette, make_palette, match_frame_colors, overlay_part, palette_colors, parse_holds, parse_offsets,
     parse_picks, parse_placements, part_corner, room_for, scale_frame, shift_frame, trim_frame, turned_part,
 )
-from aigen.image_io import open_image
+from aigen.image_io import frame_size, open_image
 from aigen.media_timing import FrameTimeline
 from aigen.workflow_artifacts import ImageArtifact, ImageSequenceArtifact, WorkflowArtifact, one_artifact
 from aigen.workflow_cache import GeneratedNodeOutput
@@ -77,11 +77,11 @@ def _arranged(images: ImageSequenceArtifact, numbers: Sequence[int], tick: Fract
     return {"images": GeneratedNodeOutput(ArtifactType.IMAGE_SEQUENCE, paths, timeline=timeline)}
 
 
-def _room(images: ImageSequenceArtifact, figures: Mapping[int, tuple[Image.Image, tuple[int, int]]]) -> tuple[int, int]:
-    """Every frame grows as much as the one that needs it most: wider on both sides, and higher."""
+def _room(figures: Iterable[tuple[tuple[int, int], Image.Image, tuple[int, int]]]) -> tuple[int, int]:
+    """Every frame grows as much as the one that needs it most."""
     side = above = 0
-    for number, (figure, corner) in figures.items():
-        wider, higher = room_for(_load(images.paths[number - 1]).size, figure, *corner)
+    for size, figure, corner in figures:
+        wider, higher = room_for(size, figure, *corner)
         side, above = max(side, wider), max(above, higher)
     return side, above
 
@@ -95,9 +95,9 @@ def finish_frames(
     node: WorkflowNode, inputs: Mapping[str, Sequence[WorkflowArtifact]], staging: Path,
 ) -> dict[str, GeneratedNodeOutput]:
     if isinstance(node, MakePaletteNode):
-        paths = [path for artifact in inputs["images"] for path in _paths(artifact)]
+        pixels = (_load(path) for artifact in inputs["images"] for path in _paths(artifact))
         output = staging / "palette.png"
-        make_palette([_load(path) for path in paths], node.config.colors, node.config.bits).save(output)
+        make_palette(pixels, node.config.colors, node.config.bits).save(output)
         return {"image": GeneratedNodeOutput(ArtifactType.IMAGE, (output,))}
 
     images = one_artifact(inputs, "images", ImageSequenceArtifact)
@@ -120,7 +120,8 @@ def finish_frames(
                                                    config.factor, config.sharpen, config.threshold)
     elif isinstance(node, NudgeFramesNode):
         offsets = parse_offsets(node.config.offsets, count)
-        room = _room(images, {number: (_load(images.paths[number - 1]), offset) for number, offset in offsets.items()})
+        shifted = ((_load(images.paths[number - 1]), offset) for number, offset in offsets.items())
+        room = _room((frame.size, frame, offset) for frame, offset in shifted)
         finish = lambda number, frame: shift_frame(frame, *offsets.get(number, (0, 0)), *room)
     elif isinstance(node, TrimFramesNode):
         finish = lambda number, frame: trim_frame(frame, node.config.pivot)
@@ -135,11 +136,15 @@ def finish_frames(
     elif isinstance(node, OverlayPartNode):
         placements = parse_placements(node.config.placements, count)
         part = _load(_one_path(inputs, "part"))
-        parts = {number: turned_part(part, place, node.config.factor, node.config.sharpen)
-                 for number, place in placements.items()}
-        corners = {number: part_corner(_load(images.paths[number - 1]).size, parts[number], place)
-                   for number, place in placements.items()}
-        room = _room(images, {number: (parts[number], corner) for number, corner in corners.items()})
+        rotations = {}
+        parts = {}
+        for number, place in placements.items():
+            transform = place.angle, place.mirror
+            if transform not in rotations:
+                rotations[transform] = turned_part(part, place, node.config.factor, node.config.sharpen)
+            parts[number] = rotations[transform]
+        sizes = ((number, frame_size(images.paths[number - 1])) for number in placements)
+        room = _room((size, parts[n], part_corner(size, parts[n], placements[n])) for n, size in sizes)
         finish = lambda number, frame: (
             overlay_part(frame, parts[number], placements[number], *room)
             if number in placements else shift_frame(frame, 0, 0, *room)
