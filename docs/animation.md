@@ -398,7 +398,10 @@ The prompt is one short movement, as in [AI prompting guidelines](AI-PROMPTING-G
 Keep the 8 steps: with 4, quick arms and legs become transparent. Look at the
 frames before you go on. A model can invent something that was never there, and
 one seed can walk well where another shuffles. Clothes that hide the legs give
-no walk. For standing still, the drawing itself is the first and the last image.
+no walk. Let a figure that you see from behind walk away from the viewer in the
+first video; asked to walk in place, it turned round. It gets smaller, and
+`canvas` makes the chosen pose large again. For standing still, the drawing
+itself is the first and the last image.
 
 Then the video is a source like any sheet:
 
