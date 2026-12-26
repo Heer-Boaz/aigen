@@ -1,0 +1,127 @@
+from argparse import ArgumentParser
+from io import StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from PIL import Image
+
+from aigen.progress import SILENT_STATUS
+from aigen.workflow_commands import add_workflow_commands, run_workflow_command
+from aigen.workflow_document_io import load_workflow_document
+
+
+FIGURE = """
+output = "game"
+filename = "hero_{animation}_{number}@{animation}"
+size = 0.5
+bits = 5
+max_width = 40
+
+[reference]
+image = "walk.png"
+area = "0 0 40 40"
+strength = 1
+
+[parts.hat]
+image = "hat.png"
+scale = 0.5
+origin = [4, 4]
+
+[animations.walk]
+sheet = "walk.png"
+columns = 2
+scale = 0.5
+offsets = '''
+2 4 0
+'''
+parts.hat = '''
+1 0 12
+2 0 12 behind
+'''
+
+[animations.hit]
+sheet = "hit.png"
+columns = 3
+scale = 1
+frames = "2-3"
+first = 5
+like = "walk"
+parts.hat = "6 0 12 at 0 0"
+
+[variants.bare_walk]
+of = "walk"
+frames = "2"
+without = ["hat"]
+"""
+
+
+class SpriteSetTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        # The same figure of 8 by 8 pixels in the game, drawn twice as large on one sheet and in another color.
+        for name, cells, cell, size, color in (("walk", 2, 40, 32, "red"), ("hit", 3, 24, 16, "blue")):
+            sheet = Image.new("RGBA", (cells * cell, cell))
+            for index in range(cells):
+                # Each cell has it somewhere else.
+                sheet.paste(color, (index * cell + index + 1, 5, index * cell + index + 1 + size, 5 + size))
+            sheet.save(self.root / f"{name}.png")
+        Image.new("RGBA", (8, 8), "lime").save(self.root / "hat.png")
+        self.path = self.root / "hero.toml"
+        self.path.write_text(FIGURE)
+
+    def run_workflow(self, *arguments):
+        parser = ArgumentParser()
+        add_workflow_commands(parser.add_subparsers())
+        errors = StringIO()
+        code = run_workflow_command(parser.parse_args(["workflow", *map(str, arguments)]), StringIO(), errors,
+                                    progress=SILENT_STATUS)
+        return code, errors.getvalue()
+
+    def picture(self, name):
+        with Image.open(self.root / "game" / f"{name}.png") as image:
+            self.assertEqual(image.mode, "P")
+            return image.convert("RGBA")
+
+    def test_a_figure_from_several_sheets(self):
+        code, errors = self.run_workflow("run", "--input", self.path, "--runs-root", self.root / "runs")
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(sorted(path.name for path in (self.root / "game").iterdir()), [
+            f"hero_{name}.png" for name in ("bare_walk_1@bare_walk", "hit_5@hit", "hit_6@hit", "walk_1@walk", "walk_2@walk")])
+        red, lime = (255, 0, 0, 255), (0, 255, 0, 255)
+        walk, moved, bare = (self.picture(name) for name in ("hero_walk_1@walk", "hero_walk_2@walk", "hero_bare_walk_1@bare_walk"))
+        # The hat of two game pixels is in the middle, six above the floor.
+        self.assertEqual((walk.size, walk.getpixel((3, 1)), walk.getpixel((4, 2)), walk.getpixel((2, 2)), walk.getpixel((4, 4))),
+                         ((8, 8), lime, lime, red, red))
+        # Two to the right, and that hat is behind it.
+        self.assertEqual((moved.size, moved.getbbox(), moved.getpixel((6, 2))), ((12, 8), (4, 0, 12, 8), red))
+        self.assertEqual(bare.tobytes(), moved.tobytes())
+        first, second = self.picture("hero_hit_5@hit"), self.picture("hero_hit_6@hit")
+        self.assertEqual((first.size, first.getcolors()), ((8, 8), [(64, red)]))
+        self.assertEqual(second.getpixel((3, 1)), lime)
+
+        self.assertEqual(self.run_workflow("new", "--from", self.path, "--output", self.root / "hero.json")[0], 0)
+        self.assertIn("walk-export", [node.id for node in load_workflow_document(self.root / "hero.json").nodes])
+
+    def test_mistakes_are_named(self):
+        for right, wrong, message in (
+            ('like = "walk"', 'like = "wlk"', "hit.like names 'wlk'. There are: walk, hit"),
+            ("scale = 1\n", "scael = 1\n", "animations.hit.scael: Extra inputs"),
+            ("6 0 12 at", "4 0 12 at", "hit: There is no picture 4: they count from 5"),
+        ):
+            with self.subTest(wrong=wrong):
+                self.path.write_text(FIGURE.replace(right, wrong))
+                code, errors = self.run_workflow("validate", "--input", self.path)
+                self.assertEqual(code, 1)
+                self.assertIn(message, json.loads(errors)["message"])
+        self.path.write_text(FIGURE.replace("max_width = 40", "max_width = 9"))
+        code, errors = self.run_workflow("run", "--input", self.path, "--runs-root", self.root / "runs")
+        self.assertEqual(code, 1)
+        self.assertIn("is 12 by 8 pixels, larger than 9 by any height", errors)
+
+
+if __name__ == "__main__":
+    unittest.main()

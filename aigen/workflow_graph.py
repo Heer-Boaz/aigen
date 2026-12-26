@@ -441,6 +441,8 @@ class ExportFramesConfig(WorkflowModel):
     filename: str = "{number}"
     first: int = Field(default=1, ge=0)
     replace: bool = False
+    max_width: int = Field(default=0, ge=0)
+    max_height: int = Field(default=0, ge=0)
 
 
 AnimationConfig: TypeAlias = (

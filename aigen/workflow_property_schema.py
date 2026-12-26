@@ -45,7 +45,7 @@ PRIMARY_FIELDS = {
     NodeKind.TRIM_FRAMES: ('pivot', 'together'),
     NodeKind.PICK_FRAMES: ('frames',),
     NodeKind.TIME_FRAMES: ('fps', 'holds', 'repeat'),
-    NodeKind.EXPORT_FRAMES: ('path', 'filename', 'first', 'replace'),
+    NodeKind.EXPORT_FRAMES: ('path', 'filename', 'first', 'replace', 'max_width', 'max_height'),
     NodeKind.ASSEMBLE_VIDEO: ('audio_policy', 'background'),
 }
 

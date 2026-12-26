@@ -191,10 +191,10 @@ These nodes take a frame sequence, for instance from **Split sprite sheet** or
 | Overlay part (`overlay-part`) | Puts the image `part` on frames. `placements`: a line `number x y [angle] [behind] [mirror] [at x y] [over x y radius]` per frame. The middle of the part comes `x` right of the middle of the bottom edge and `y` above it. It turns counterclockwise at full size, then `factor` and `sharpen` apply. `at` takes another point of the part than its middle, such as the grip of a staff, in pixels from the top left of its own picture. The part turns around that point, which stays on the same place between the pixels at every angle. `over` keeps a circle of the figure in front of the part, such as a fist; four numbers are a box, `left top right bottom`. When a part sticks out, all frames grow equally at the sides and the top; the bottom edge is the floor and cuts off what comes below. |
 | Trim frames (`trim-frames`) | Cuts each frame close to its figure, with the `pivot` still in the middle. With `together` all frames get one size. |
 | Make palette (`make-palette`) | One palette of at most `colors` for all connected frames and images. `bits` is what the machine has per channel. The output is a picture of the colors. |
-| Apply palette (`apply-palette`) | Writes indexed PNG frames with the colors of the `palette` picture. Index 0 is transparent. |
+| Apply palette (`apply-palette`) | Writes indexed PNG frames with the colors of the `palette` picture. Index 0 is transparent. Put it after **Trim frames**, right before the export: the other nodes make full color frames again. |
 | Pick frames (`pick-frames`) | `frames`: the chosen frames in their order, such as `1-4 8 1` or `4-1`. They keep the time that they stay. |
 | Time frames (`time-frames`) | `holds`: the ticks that each frame stays at `fps`, one number or one per frame. `repeat` plays the sequence more often. |
-| Export frames (`export-frames`) | Writes a file per frame. `{number}` counts from `first` and may come more than once in `filename`. The directory is relative to the workflow file. Existing files are protected, unless `replace` is on. |
+| Export frames (`export-frames`) | Writes a file per frame. `{number}` counts from `first` and may come more than once in `filename`. The directory is relative to the workflow file. Existing files are protected, unless `replace` is on. `max_width` and `max_height` refuse frames that do not fit their place in video memory; 0 is no limit. |
 
 `reference`, `measured` and `part` take an image or a sequence of one frame, for
 instance from **Pick frames**. Frame numbers count from 1. The heads on two sheets are seldom equally large:
@@ -209,6 +209,80 @@ planted feet get the same pixels in every frame and on every sheet. Aligned afte
 - `sprite-sheets-to-game.json`: two sheets to trimmed, indexed frames with one palette.
 - `sprite-animation-check.json`: the animation as an enlarged video, with an inspection and a comparison sheet.
 - `sprite-loose-part.json`: a staff in the hand of a figure that is drawn without it.
+
+## A figure with all its animations in one file
+
+A game figure comes from many sheets. They have to agree on size, colors,
+place and palette. Write what is true of the figure in a TOML file and run
+that as a workflow. A new figure or another game takes a new file, no code.
+
+```toml
+output = "../res/img/hero"                  # directories count from this file
+filename = "hero_{animation}_{number}"
+bits = 5                                    # 15-bit colors
+
+[parts.hat]                                 # drawn apart from the figure
+image = "hat.png"
+scale = 0.25
+
+[animations.idle]
+sheet = "hero_idle.png"
+columns = 4
+rows = 3
+scale = 0.26
+parts.hat = """
+1 0.1 87.8
+2 -0.6 88.6
+"""
+
+[animations.jump]
+sheet = "hero_jump.png"
+columns = 4
+rows = 2
+scale = 0.284
+anchor = "cell"
+offsets = """
+3 2.5 -12
+"""
+
+[variants.bareheaded_idle]
+of = "idle"
+without = ["hat"]
+```
+
+```bash
+.venv/bin/aigen workflow run --input hero.toml                          # writes all pictures
+.venv/bin/aigen workflow run --input hero.toml --save idle=/tmp/idle.png  # shows one animation
+.venv/bin/aigen workflow new --from hero.toml --output hero.json        # a workflow for the editor
+```
+
+All places are in pixels of the figure: `scale` brings each sheet to those,
+so that its head is as large as on the other sheets. `size` makes the whole
+figure larger or smaller, and no table has to change for it. A table has a line for
+each picture that needs one, with the number that is in its file name.
+
+| For the figure | |
+| --- | --- |
+| `output`, `filename` | Where the pictures go. `{animation}` and `{number}` may come more than once in the name. |
+| `size` | Of the finished pictures, 1 for the pixels of the tables. |
+| `max_width`, `max_height` | A larger picture stops the export. |
+| `colors`, `bits`, `sharpen` | One palette for all pictures, as in **Make palette**, and the sharpening of **Scale frames**. |
+| `foot_rows` | How many rows of the drawing count as the feet. |
+| `[reference]` | `image` and `area`: a picture in the right colors. Every sheet comes `strength` closer to it. |
+| `[parts.NAME]` | `image`, `area` (a box or an outline), `threshold` and `min_area` cut it out. `scale` brings it to the pixels of the figure. `origin` is the point on its picture that `at` counts from. Parts come over each other in the order of the file. |
+
+| For an animation | |
+| --- | --- |
+| `sheet`, `columns`, `rows`, `threshold`, `min_area` | How **Split sprite sheet** cuts the poses. |
+| `frames`, `first` | Which cells to use, such as `2-4`, and the number of the first picture. |
+| `scale`, `mirror` | How large the figure is drawn here, and whether it looks the other way. |
+| `anchor` | What stays in the middle: the `feet`, in the air the middle of the `cell`, or for a fall the middle of the `body`. |
+| `offsets` | Lines `number x y`: moves the figure to the right and down, to keep a head on its way when a foot goes out. Leave feet that stand still at zero, or they slide. |
+| `pivots` | Lines `number x y` in finished pixels: the pivot comes so far right of the feet. For a wide pose that would not fit; the game adds it back. |
+| `like`, `measure` | For a sheet in quite different colors: picture `measure` should look like the first one of that animation. |
+| `parts.NAME` | Lines `number x y [angle] [behind] [mirror] [at x y] [over ...]` as in **Overlay part**, from the middle of the feet and the lowest pixel. `offsets` do not change them. |
+
+`[variants.NAME]` takes the pictures of an animation again: `of`, `frames`, and `without` some parts.
 
 ## Quick work from the command line
 

@@ -37,6 +37,8 @@ class CompiledFrameExport:
     filename: str
     first: int
     replace: bool
+    max_width: int
+    max_height: int
 
 
 def plan_frame_export(config: ExportFramesConfig, base: Path) -> CompiledFrameExport:
@@ -44,15 +46,25 @@ def plan_frame_export(config: ExportFramesConfig, base: Path) -> CompiledFrameEx
         raise ValueError("Export frames needs an output directory")
     if "{number}" not in config.filename or "/" in config.filename or "\\" in config.filename:
         raise ValueError(f"Export filename needs {{number}} and no directory: {config.filename!r}")
-    return CompiledFrameExport((base / Path(config.path).expanduser()).resolve(), config.filename, config.first, config.replace)
+    return CompiledFrameExport(
+        (base / Path(config.path).expanduser()).resolve(), config.filename, config.first, config.replace,
+        config.max_width, config.max_height,
+    )
 
 
 def export_frames(config: CompiledFrameExport, images: ImageSequenceArtifact) -> None:
-    """Write each frame under its number. Unless files may be replaced, nothing is written when one exists."""
+    """Write each frame under its number.
+
+    Nothing is written when a frame is too large, or when a file exists that may not be replaced."""
     destinations = [
         config.directory / (config.filename.replace("{number}", str(number)) + Path(path).suffix)
         for number, path in enumerate(images.paths, config.first)
     ]
+    for path, destination in zip(images.paths, destinations, strict=True):
+        width, height = frame_size(path)
+        if 0 < config.max_width < width or 0 < config.max_height < height:
+            raise ValueError(f"{destination.name} is {width} by {height} pixels, larger than "
+                             f"{config.max_width or 'any width'} by {config.max_height or 'any height'}")
     existing = next((path for path in destinations if path.exists() or path.is_symlink()), None)
     if existing is not None and not config.replace:
         raise ValueError(f"Output already exists: {existing}")

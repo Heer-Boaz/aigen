@@ -20,10 +20,11 @@ class PartPlacement:
     # What stays over the part: circles (x, y, radius) and boxes (left, top, right, bottom).
     over: tuple[tuple[float, ...], ...] = ()
     # The point of the part that comes at x y, from the top left of its picture. Without it that is the middle.
-    at: tuple[int, int] | None = None
+    at: tuple[float, float] | None = None
 
 
-def _numbered_lines(text: str, frames: int | None) -> dict[int, list[str]]:
+def numbered_lines(text: str, frames: int | None = None) -> dict[int, list[str]]:
+    """The words of each line, by the frame number in front of them."""
     lines: dict[int, list[str]] = {}
     for line in text.splitlines():
         if not line.strip():
@@ -43,7 +44,7 @@ def _numbered_lines(text: str, frames: int | None) -> dict[int, list[str]]:
 def parse_offsets(text: str, frames: int | None = None) -> dict[int, tuple[int, int]]:
     """Lines of `frame x y`, in pixels to the right and down."""
     offsets = {}
-    for frame, values in _numbered_lines(text, frames).items():
+    for frame, values in numbered_lines(text, frames).items():
         try:
             x, y = map(int, values)
         except ValueError:
@@ -55,7 +56,7 @@ def parse_offsets(text: str, frames: int | None = None) -> dict[int, tuple[int, 
 def parse_placements(text: str, frames: int | None = None) -> dict[int, PartPlacement]:
     """Lines of `frame x y [angle] [behind] [mirror] [at x y] [over x y radius] [over left top right bottom]`."""
     placements = {}
-    for frame, values in _numbered_lines(text, frames).items():
+    for frame, values in numbered_lines(text, frames).items():
         words = {value for value in values if value in ("behind", "mirror")}
         groups: list[tuple[str, list[float]]] = [("place", [])]
         try:
@@ -72,7 +73,7 @@ def parse_placements(text: str, frames: int | None = None) -> dict[int, PartPlac
                 raise ValueError
         except ValueError:
             raise ValueError(f"Frame {frame} needs: x y [angle] [behind] [mirror] [at x y] [over x y radius]") from None
-        point = (round(at[0][0]), round(at[0][1])) if at else None
+        point = (at[0][0], at[0][1]) if at else None
         placements[frame] = PartPlacement(*place, *[0] * (3 - len(place)), "behind" in words, "mirror" in words, over, point)
     return placements
 
@@ -241,7 +242,7 @@ def turned_part(part: Image.Image, place: PartPlacement, factor: float, sharpen:
     if box is None:
         raise ValueError("The part has no visible pixels")
     part = part.crop(box)
-    x, y = (place.at[0] - box[0], place.at[1] - box[1]) if place.at else (0, 0)
+    x, y = (round(place.at[0]) - box[0], round(place.at[1]) - box[1]) if place.at else (0, 0)
     if place.mirror:
         part, x = ImageOps.mirror(part), part.width - x
     if place.at:

@@ -25,6 +25,7 @@ from aigen.workflow_execution import (
     execute_workflow,
     format_workflow_event,
 )
+from aigen.workflow_graph import WorkflowGraph
 from aigen.workflow_saves import parse_saves, save_results, set_values
 from aigen.workflow_templates import (
     animation_workflow_template, character_workflow_template, image_style_workflow_template, keyframed_video_workflow_template,
@@ -49,7 +50,10 @@ def add_workflow_commands(subparsers: Any) -> None:
         help="Write a new image, character, animation or keyframed-video workflow document",
     )
     new.add_argument("--output", type=Path, required=True)
-    new.add_argument("--template", choices=("image", "character", "video", "animation"), default="image")
+    source = new.add_mutually_exclusive_group()
+    source.add_argument("--template", choices=("image", "character", "video", "animation"), default="image")
+    source.add_argument("--from", type=Path, dest="sprite_set", metavar="FIGURE.toml",
+                        help="Write out the workflow of a sprite set, to look at it in the editor")
 
     validate = operations.add_parser(
         "validate",
@@ -61,7 +65,7 @@ def add_workflow_commands(subparsers: Any) -> None:
     run = operations.add_parser("run", help="Execute a workflow with exact-node resume")
     batch = operations.add_parser("batch", help="Run an image workflow with directory overrides")
     for parser in (run, batch):
-        parser.add_argument("--input", type=Path, required=True, help="Workflow document")
+        parser.add_argument("--input", type=Path, required=True, help="Workflow document, or the TOML file of a sprite set")
         parser.add_argument("--input-dir", type=Path, required=parser is batch)
         parser.add_argument("--output-dir", type=Path, required=parser is batch)
         parser.add_argument("--source", help="Image source node ID to bind to each file")
@@ -78,6 +82,13 @@ def add_workflow_commands(subparsers: Any) -> None:
 
     nodes = operations.add_parser("nodes", help="List the kinds of nodes, or describe some with their settings")
     nodes.add_argument("kinds", nargs="*", metavar="kind")
+
+
+def _document(path: Path) -> WorkflowGraph:
+    if path.suffix != ".toml":
+        return load_workflow_document(path)
+    from aigen.sprite_set import sprite_set_flow
+    return sprite_set_flow(path).document
 
 
 def run_workflow_command(
@@ -98,8 +109,9 @@ def run_workflow_command(
                 raise WorkflowExecutionError(
                     f"workflow document already exists: {output}"
                 )
-            graph = {"image": image_style_workflow_template, "character": character_workflow_template,
-                     "video": keyframed_video_workflow_template, "animation": animation_workflow_template}[args.template]()
+            templates = {"image": image_style_workflow_template, "character": character_workflow_template,
+                         "video": keyframed_video_workflow_template, "animation": animation_workflow_template}
+            graph = _document(args.sprite_set.expanduser().resolve()) if args.sprite_set else templates[args.template]()
             save_workflow_document(graph, output)
             payload = {
                 "status": "completed",
@@ -108,7 +120,7 @@ def run_workflow_command(
             }
         elif args.workflow_operation == "validate":
             path = args.input.expanduser().resolve()
-            workflow = compile_workflow(load_workflow_document(path), target_node_ids=args.targets, base_dir=path.parent)
+            workflow = compile_workflow(_document(path), target_node_ids=args.targets, base_dir=path.parent)
             payload = {
                 "status": "completed",
                 "kind": "workflow-validation",
@@ -119,7 +131,7 @@ def run_workflow_command(
         elif args.workflow_operation in ("run", "batch"):
             from aigen.workflow_batch import bind_directories
             path = args.input.expanduser().resolve()
-            graph = set_values(load_workflow_document(path), args.settings)
+            graph = set_values(_document(path), args.settings)
             saves = parse_saves(graph, args.saves)
             targets = tuple(dict.fromkeys([*(args.targets or ()), *(port.node_id for port, _ in saves)])) or None
             if getattr(args, "input_dir", None) or getattr(args, "output_dir", None) or getattr(args, "source", None):
