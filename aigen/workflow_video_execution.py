@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 from typing import cast
 
-from aigen.generation.animegen_i2v import AnimeGenI2VResult, generate_animegen_i2v_seed_sweep
+from aigen.generation.animegen_i2v import AnimeGenClip, AnimeGenI2VResult, generate_animegen_i2v
 from aigen.generation.hunyuanvideo15 import HunyuanVideo15Result, generate_hunyuanvideo15_i2v, HUNYUANVIDEO15_FPS
 from aigen.generation.ltx23_keyframes import Ltx23Keyframe, Ltx23KeyframesResult, generate_ltx23_keyframes_seed_sweep
 from aigen.generation.video_postprocess import assemble_video_frames, create_video_contact_sheet, extract_video_frames
@@ -21,54 +22,67 @@ from aigen.workflow_graph import (AnimeGenI2VNode, ArtifactType, AssembleVideoNo
 
 
 VIDEO_EXECUTION_NODES = (AnimeGenI2VNode, Ltx23Node, HunyuanI2VNode, VideoContactSheetNode, ExtractVideoFramesNode, AssembleVideoNode)
-VIDEO_SEED_SWEEP_NODES = (AnimeGenI2VNode, Ltx23Node)
+SHARED_VIDEO_MODEL_NODES = (AnimeGenI2VNode, Ltx23Node)
 
 
-def execute_video_seed_sweep(
-    compiled: CompiledNode,
-    inputs: Mapping[str, Sequence[WorkflowArtifact]],
-    seeds: Sequence[int],
+@dataclass(frozen=True)
+class VideoClip:
+    name: str
+    compiled: CompiledNode
+    inputs: Mapping[str, Sequence[WorkflowArtifact]]
+
+
+def execute_video_clips(
+    clips: Sequence[VideoClip],
     directory: Path,
     *,
     progress: StatusReporter,
-    on_output: Callable[[int, dict[str, GeneratedNodeOutput]], None],
+    on_output: Callable[[str, dict[str, GeneratedNodeOutput]], None],
 ) -> None:
-    node = compiled.node
-    output = directory / "video.mp4"
+    """Make the clips of one group with a model that is loaded once."""
+    waiting = iter(clips)
 
     def completed(result: AnimeGenI2VResult | Ltx23KeyframesResult) -> None:
+        clip = next(waiting)
+        settings = cast(CompiledAnimeGenConfig | CompiledLtx23Config, clip.compiled.config).settings
         expected_size = ((result.width, result.height) if isinstance(result, AnimeGenI2VResult)
-                         else (config.settings.width, config.settings.height))
-        generated = _video_result(result, directory / f"seed-{result.seed}", expected_size=expected_size,
-                                  frames=settings.frames, fps=settings.fps)
-        on_output(result.seed, generated)
+                         else (settings.width, settings.height))
+        on_output(clip.name, _video_result(result, directory / clip.name, expected_size=expected_size,
+                                           frames=settings.frames, fps=settings.fps))
 
-    if isinstance(node, AnimeGenI2VNode):
-        config = cast(CompiledAnimeGenConfig, compiled.config)
-        settings = config.settings
-        start = one_artifact(inputs, "start", ImageArtifact)
-        end = one_artifact(inputs, "end", ImageArtifact) if "end" in inputs else None
-        results = generate_animegen_i2v_seed_sweep(
-            prompt=config.prompt, image=Path(start.path), last_image=Path(end.path) if end else None,
-            output=output, frames=settings.frames, fps=settings.fps, sampling=settings.sampling,
-            steps=settings.steps, precision=settings.precision, seeds=seeds, keyframe_fit=settings.keyframe_fit,
+    first = clips[0].compiled
+    if isinstance(first.node, AnimeGenI2VNode):
+        config = cast(CompiledAnimeGenConfig, first.config)
+        generate_animegen_i2v(
+            tuple(_animegen_clip(clip, directory) for clip in clips),
+            sampling=config.settings.sampling, steps=config.settings.steps, precision=config.settings.precision,
             installation=config.installation, progress=progress, on_output=completed)
-    elif isinstance(node, Ltx23Node):
-        config = cast(CompiledLtx23Config, compiled.config)
+    elif isinstance(first.node, Ltx23Node):
+        config = cast(CompiledLtx23Config, first.config)
         settings = config.settings
-        keyframes = cast(Sequence[KeyframeArtifact], inputs["keyframes"])
-        results = generate_ltx23_keyframes_seed_sweep(
+        keyframes = cast(Sequence[KeyframeArtifact], clips[0].inputs["keyframes"])
+        generate_ltx23_keyframes_seed_sweep(
             prompt=config.prompt, negative_prompt=config.negative_prompt,
             keyframes=tuple(Ltx23Keyframe(Path(frame.image.path), frame.frame) for frame in keyframes),
-            output=output, resolution=settings.resolution, frames=settings.frames, fps=settings.fps,
+            output=directory / "video.mp4", resolution=settings.resolution, frames=settings.frames, fps=settings.fps,
             steps=settings.steps, phases=settings.phases, solver=settings.solver,
             conditioning_strength=settings.conditioning_strength, model=settings.model,
-            keyframe_fit=settings.keyframe_fit, seeds=seeds, installation=config.installation,
-            progress=progress, on_output=completed)
+            keyframe_fit=settings.keyframe_fit, seeds=tuple(clip.compiled.config.seed for clip in clips),
+            installation=config.installation, progress=progress, on_output=completed)
     else:
-        raise TypeError(f"not a video seed-sweep node: {node.kind}")
-    if tuple(result.seed for result in results) != tuple(seeds):
-        raise MediaError("video seed sweep did not return every requested seed in order")
+        raise TypeError(f"not a video node that shares its model: {first.node.kind}")
+
+
+def _animegen_clip(clip: VideoClip, directory: Path) -> AnimeGenClip:
+    config = cast(CompiledAnimeGenConfig, clip.compiled.config)
+    return AnimeGenClip(
+        prompt=config.prompt,
+        image=Path(one_artifact(clip.inputs, "start", ImageArtifact).path),
+        last_image=Path(one_artifact(clip.inputs, "end", ImageArtifact).path) if "end" in clip.inputs else None,
+        output=directory / clip.name / "video.mp4",
+        frames=config.settings.frames, fps=config.settings.fps, seed=config.seed,
+        keyframe_fit=config.settings.keyframe_fit,
+    )
 
 
 def execute_video_node(compiled: CompiledNode, inputs: Mapping[str, Sequence[WorkflowArtifact]],

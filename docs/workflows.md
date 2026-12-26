@@ -134,11 +134,12 @@ unchanged variants remain cached. Every fully saved Klein/Qwen batch output is
 published separately. If the remainder fails or is stopped, a retry reuses
 completed images. An unfinished denoise/decode is not an image result.
 
-Compatible AnimeGen/LTX nodes with the same ordered inputs and effective
-settings share one seed sweep. Each completed video is measured and published
-before the next result arrives; stopping or failing later in the sweep retains
-the completed videos. Different prompts, fit policies, frame positions or
-sampling settings use separate sweeps. Cached seeds do not reload the model.
+AnimeGen nodes with the same sampling, steps and precision share one loaded
+model, whatever their images, prompts, lengths and seeds are. LTX nodes share it
+when only their seeds differ. Video nodes wait until the other nodes that can
+run are done, so that as many as possible go together. Each completed video is
+measured and published before the next result arrives; stopping or failing later
+retains the completed videos. Cached videos do not load the model.
 
 Original backend outputs and cached files are hard-linked within the workflow
 run root. Treat these as immutable artifacts and export before editing an

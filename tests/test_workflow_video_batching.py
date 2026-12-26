@@ -37,8 +37,8 @@ class WorkflowVideoBatchingTests(unittest.TestCase):
         self.stack.enter_context(patch("aigen.workflow_execution._node_progress", return_value=SILENT_STATUS))
         for backend in ("animegen", "ltx23"):
             self.stack.enter_context(patch(f"aigen.workflow_compilation.resolve_{backend}_installation", return_value=None))
-        self.stack.enter_context(patch("aigen.workflow_video_execution.generate_animegen_i2v_seed_sweep", side_effect=self.generate))
-        self.stack.enter_context(patch("aigen.workflow_video_execution.generate_ltx23_keyframes_seed_sweep", side_effect=self.generate))
+        self.stack.enter_context(patch("aigen.workflow_video_execution.generate_animegen_i2v", side_effect=self.generate_anime))
+        self.stack.enter_context(patch("aigen.workflow_video_execution.generate_ltx23_keyframes_seed_sweep", side_effect=self.generate_ltx))
 
     def graph(self, backend):
         form = VideoForm()
@@ -60,35 +60,42 @@ class WorkflowVideoBatchingTests(unittest.TestCase):
         form.set_value(next(field for field in form.fields if field.slot_id == slot), "19")
         return WorkflowEditBuffer(video_form_workflow(form))
 
-    def generate(self, *, output, seeds, on_output, **request):
-        self.calls.append(tuple(seeds))
-        output.parent.mkdir(parents=True, exist_ok=True)
-        results = []
-        for seed in seeds:
-            path = output.with_name(f"{output.stem}-{seed}.mp4")
-            config = path.with_suffix(".json")
-            subprocess.run([
-                "ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
-                f"color=c=blue:s=64x64:r={request['fps']}", "-frames:v", str(request["frames"]),
-                "-c:v", "libx264", "-bf", "0", str(path),
-            ], check=True, capture_output=True)
-            config.write_text('{"neural_double":true}')
-            common = dict(output=path, config=config, frames=request["frames"], fps=request["fps"],
-                          seed=seed, steps=request["steps"], elapsed_seconds=0, keyframe_fit=request["keyframe_fit"])
-            if "sampling" in request:
-                result = AnimeGenI2VResult(**common, image=request["image"], last_image=request["last_image"],
-                    width=64, height=64, sampling=request["sampling"], precision=request["precision"],
-                    guidance=1, flow_shift=3, scheduler="CPU double", cuda_memory={})
-            else:
-                result = Ltx23KeyframesResult(**common, log=config, keyframes=request["keyframes"],
-                    resolution=request["resolution"], phases=request["phases"], solver=request["solver"],
-                    negative_prompt=request["negative_prompt"], conditioning_strength=request["conditioning_strength"],
-                    model=request["model"], model_type="CPU double", phase_metrics=(), environment={})
+    def write_video(self, path, frames, fps):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        config = path.with_suffix(".json")
+        subprocess.run([
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+            f"color=c=blue:s=64x64:r={fps}", "-frames:v", str(frames),
+            "-c:v", "libx264", "-bf", "0", str(path),
+        ], check=True, capture_output=True)
+        config.write_text('{"neural_double":true}')
+        return config
+
+    def publish(self, results, on_output):
+        for result in results:
             on_output(result)
-            results.append(result)
             if self.fail_after_first:
                 raise RuntimeError("CPU double: interrupted after a complete video")
-        return tuple(results)
+
+    def generate_anime(self, clips, *, sampling, steps, precision, on_output, **_request):
+        self.calls.append(tuple(clip.seed for clip in clips))
+        self.clips = clips
+        self.publish((AnimeGenI2VResult(
+            output=clip.output, config=self.write_video(clip.output, clip.frames, clip.fps),
+            image=clip.image, last_image=clip.last_image, width=64, height=64, frames=clip.frames, fps=clip.fps,
+            sampling=sampling, steps=steps, guidance=1, flow_shift=3, scheduler="CPU double",
+            precision=precision, seed=clip.seed, elapsed_seconds=0, cuda_memory={}, keyframe_fit=clip.keyframe_fit,
+        ) for clip in clips), on_output)
+
+    def generate_ltx(self, *, output, seeds, on_output, **request):
+        self.calls.append(tuple(seeds))
+        paths = {seed: output.with_name(f"{output.stem}-{seed}.mp4") for seed in seeds}
+        self.publish((Ltx23KeyframesResult(
+            output=path, config=(config := self.write_video(path, request["frames"], request["fps"])), log=config,
+            seed=seed, elapsed_seconds=0, model_type="CPU double", phase_metrics=(), environment={},
+            **{name: request[name] for name in ("frames", "fps", "steps", "keyframe_fit", "keyframes", "resolution",
+                "phases", "solver", "negative_prompt", "conditioning_strength", "model")},
+        ) for seed, path in paths.items()), on_output)
 
     def execute(self, buffer):
         return execute_workflow(compile_workflow_run(buffer.document), runs_root=self.root / "workflows", progress=SILENT_STATUS)
@@ -127,11 +134,24 @@ class WorkflowVideoBatchingTests(unittest.TestCase):
                 self.assertEqual(self.calls, [(17, 19), (19,)])
                 self.assertEqual(load_node_result(result.node_manifests["video1"]).status, "reused")
 
-    def test_different_fit_policies_do_not_share_a_sweep(self):
+    def test_different_movements_share_one_loaded_model(self):
         buffer = self.graph("anime")
+        buffer.update_node_config("video2", "prompt", "He jumps.")
+        buffer.update_node_config("video2", "frames", "5")
         buffer.update_node_config("video2", "keyframe_fit", "crop")
         self.execute(buffer)
-        self.assertEqual(self.calls, [(17,), (19,)])
+        self.assertEqual(self.calls, [(17, 19)])
+        self.assertEqual([(clip.prompt, clip.frames, clip.keyframe_fit) for clip in self.clips],
+                         [("Retain the input composition.", 17, "pad"), ("He jumps.", 5, "crop")])
+
+    def test_different_model_settings_load_the_model_again(self):
+        for backend, setting, value in (("anime", "steps", "4"), ("ltx", "keyframe_fit", "crop")):
+            with self.subTest(backend=backend):
+                self.calls.clear()
+                buffer = self.graph(backend)
+                buffer.update_node_config("video2", setting, value)
+                self.execute(buffer)
+                self.assertEqual(self.calls, [(17,), (19,)])
 
     def test_same_seed_nodes_generate_once_and_both_publish(self):
         buffer = self.graph("anime")

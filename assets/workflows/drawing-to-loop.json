@@ -1,0 +1,31 @@
+{
+  "workflow_id": "example-drawing-to-loop",
+  "name": "Let a drawing walk in a loop",
+  "nodes": [
+    {"id": "drawing", "kind": "image-source", "title": "The figure", "layout": {"x": 2, "y": 8}, "config": {"path": "assets/characters/jillian/old/side-full.png"}},
+    {"id": "video", "kind": "animegen-i2v", "title": "From standing to walking", "layout": {"x": 44, "y": 2}, "config": {"prompt": "She walks to the left.", "seed": 1, "frames": 49, "fps": 16, "sampling": "lightning-8", "steps": 8, "precision": "fp8"}},
+    {"id": "frames", "kind": "extract-video-frames", "title": "Look for a pose in full stride", "layout": {"x": 86, "y": 2}},
+    {"id": "pose", "kind": "pick-frames", "title": "The number of that pose", "layout": {"x": 128, "y": 2}, "config": {"frames": "36"}},
+    {"id": "cutout", "kind": "cut-out-frames", "title": "Only the figure", "layout": {"x": 170, "y": 2}, "config": {"min_area": 5000, "grow": -1}},
+    {"id": "canvas", "kind": "fit-frames", "title": "In the middle, with room", "layout": {"x": 2, "y": 26}, "config": {"width": 512, "height": 768, "anchor": "center", "padding": 100, "resample": "lanczos"}},
+    {"id": "keyframe", "kind": "pack-sprite-sheet", "title": "First and last image", "layout": {"x": 44, "y": 26}, "config": {"columns": 1}},
+    {"id": "loop-1", "kind": "animegen-i2v", "title": "Loop, seed 1", "layout": {"x": 86, "y": 26}, "config": {"prompt": "She keeps walking in place, facing left.", "seed": 1, "frames": 33, "fps": 16, "sampling": "lightning-8", "steps": 8, "precision": "fp8"}},
+    {"id": "loop-2", "kind": "animegen-i2v", "title": "Loop, seed 2", "layout": {"x": 86, "y": 38}, "config": {"prompt": "She keeps walking in place, facing left.", "seed": 2, "frames": 33, "fps": 16, "sampling": "lightning-8", "steps": 8, "precision": "fp8"}},
+    {"id": "loop-frames-1", "kind": "extract-video-frames", "title": "Numbered frames 1", "layout": {"x": 128, "y": 26}},
+    {"id": "loop-frames-2", "kind": "extract-video-frames", "title": "Numbered frames 2", "layout": {"x": 128, "y": 38}}
+  ],
+  "connections": [
+    {"id": "drawing-video", "source": {"node_id": "drawing", "port": "image"}, "target": {"node_id": "video", "port": "start"}},
+    {"id": "video-frames", "source": {"node_id": "video", "port": "video"}, "target": {"node_id": "frames", "port": "video"}},
+    {"id": "frames-pose", "source": {"node_id": "frames", "port": "images"}, "target": {"node_id": "pose", "port": "images"}},
+    {"id": "pose-cutout", "source": {"node_id": "pose", "port": "images"}, "target": {"node_id": "cutout", "port": "images"}},
+    {"id": "cutout-canvas", "source": {"node_id": "cutout", "port": "images"}, "target": {"node_id": "canvas", "port": "images"}},
+    {"id": "canvas-keyframe", "source": {"node_id": "canvas", "port": "images"}, "target": {"node_id": "keyframe", "port": "images"}},
+    {"id": "start-1", "source": {"node_id": "keyframe", "port": "image"}, "target": {"node_id": "loop-1", "port": "start"}},
+    {"id": "end-1", "source": {"node_id": "keyframe", "port": "image"}, "target": {"node_id": "loop-1", "port": "end"}},
+    {"id": "start-2", "source": {"node_id": "keyframe", "port": "image"}, "target": {"node_id": "loop-2", "port": "start"}},
+    {"id": "end-2", "source": {"node_id": "keyframe", "port": "image"}, "target": {"node_id": "loop-2", "port": "end"}},
+    {"id": "show-1", "source": {"node_id": "loop-1", "port": "video"}, "target": {"node_id": "loop-frames-1", "port": "video"}},
+    {"id": "show-2", "source": {"node_id": "loop-2", "port": "video"}, "target": {"node_id": "loop-frames-2", "port": "video"}}
+  ]
+}

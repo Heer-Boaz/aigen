@@ -5,7 +5,7 @@ import json
 import math
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -139,6 +139,22 @@ def resolve_animegen_settings(
 
 
 @dataclass(frozen=True)
+class AnimeGenClip:
+    prompt: str
+    image: Path
+    last_image: Path | None
+    output: Path
+    frames: int
+    fps: int
+    seed: int
+    keyframe_fit: str = "stretch"
+
+    @property
+    def config(self) -> Path:
+        return self.output.with_name(f"{self.output.stem}_config.json")
+
+
+@dataclass(frozen=True)
 class AnimeGenI2VResult:
     output: Path
     config: Path
@@ -186,231 +202,49 @@ class AnimeGenI2VResult:
 
 
 def generate_animegen_i2v(
+    clips: Sequence[AnimeGenClip],
     *,
-    prompt: str,
-    image: Path,
-    last_image: Path | None,
-    output: Path,
-    frames: int,
-    fps: int,
     sampling: str,
     steps: int | None,
     precision: str,
-    seed: int,
     progress: StatusReporter,
-    keyframe_fit: str = "stretch",
-    installation: AnimeGenInstallation | None = None,
-) -> AnimeGenI2VResult:
-    return generate_animegen_i2v_seed_sweep(
-        prompt=prompt,
-        image=image,
-        last_image=last_image,
-        output=output,
-        frames=frames,
-        fps=fps,
-        sampling=sampling,
-        steps=steps,
-        precision=precision,
-        seeds=(seed,),
-        progress=progress,
-        keyframe_fit=keyframe_fit,
-        installation=installation,
-    )[0]
-
-
-def generate_animegen_i2v_seed_sweep(
-    *,
-    prompt: str,
-    image: Path,
-    last_image: Path | None,
-    output: Path,
-    frames: int,
-    fps: int,
-    sampling: str,
-    steps: int | None,
-    precision: str,
-    seeds: Sequence[int],
-    progress: StatusReporter,
-    keyframe_fit: str = "stretch",
     installation: AnimeGenInstallation | None = None,
     on_output: Callable[[AnimeGenI2VResult], None] | None = None,
 ) -> tuple[AnimeGenI2VResult, ...]:
-    resolved = resolve_animegen_settings(
-        frames=frames,
-        fps=fps,
-        sampling=sampling,
-        steps=steps,
-        precision=precision,
-        keyframe_fit=keyframe_fit,
-    )
-    image, last_image, output, normalized_seeds = _validate_request(
-        prompt=prompt,
-        image=image,
-        last_image=last_image,
-        output=output,
-        seeds=seeds,
-    )
-    sampling_profile = resolved.profile
-    effective_steps = resolved.steps
-    outputs = tuple(
-        output
-        if len(normalized_seeds) == 1
-        else output.with_name(f"{output.stem}-seed{seed}{output.suffix}")
-        for seed in normalized_seeds
-    )
-    configs = tuple(
-        job_output.with_name(f"{job_output.stem}_config.json")
-        for job_output in outputs
-    )
-    existing = next(
-        (path for path in (*outputs, *configs) if path.exists()),
-        None,
-    )
-    if existing is not None:
-        raise AnimeGenI2VError(f"output already exists: {existing}")
-
-    installation = resolve_animegen_installation(lightning_required=sampling_profile.lightning) if installation is None else installation
-    animegen_model, base_model, lightning_model = installation.model, installation.base, installation.lightning
-    output.parent.mkdir(parents=True, exist_ok=True)
+    """Load the model once and make every clip with it, in the given order."""
+    if not clips:
+        raise AnimeGenI2VError("AnimeGen-I2V requires at least one clip")
+    clips = tuple(_validate_clip(clip) for clip in clips)
+    settings = tuple(resolve_animegen_settings(
+        frames=clip.frames, fps=clip.fps, sampling=sampling, steps=steps,
+        precision=precision, keyframe_fit=clip.keyframe_fit,
+    ) for clip in clips)
+    if len({clip.output for clip in clips}) != len(clips):
+        raise AnimeGenI2VError("AnimeGen-I2V clips need an output of their own")
+    profile, effective_steps = settings[0].profile, settings[0].steps
+    if installation is None:
+        installation = resolve_animegen_installation(lightning_required=profile.lightning)
 
     progress.phase(f"load AnimeGen-I2V {precision}")
     torch, pipeline, export_to_video = _load_pipeline(
-        animegen_model=animegen_model,
-        base_model=base_model,
-        lightning_model=lightning_model,
-        sampling=sampling_profile,
+        animegen_model=installation.model,
+        base_model=installation.base,
+        lightning_model=installation.lightning,
+        sampling=profile,
         precision=precision,
         progress=progress,
     )
     try:
-        from aigen.image_io import fit_image_canvas, picture_on_white
-
-        start = picture_on_white(image)
-        width, height = _canvas_size(
-            start.width,
-            start.height,
-            max_area=ANIMEGEN_MAX_AREA,
-            multiple_of=pipeline.vae_scale_factor_spatial
-            * pipeline.transformer.config.patch_size[1],
-        )
-        start = fit_image_canvas(start, (width, height), keyframe_fit)
-        end = (
-            fit_image_canvas(picture_on_white(last_image), (width, height), keyframe_fit)
-            if last_image is not None
-            else None
-        )
-
         results = []
-        for seed, job_output, config in zip(
-            normalized_seeds,
-            outputs,
-            configs,
-            strict=True,
-        ):
-            torch.cuda.reset_peak_memory_stats()
-            progress.begin(
-                effective_steps,
-                f"AnimeGen-I2V {sampling} seed {seed}",
+        for clip in clips:
+            result = _generate_clip(
+                clip, torch=torch, pipeline=pipeline, export_to_video=export_to_video, sampling=sampling,
+                profile=profile, steps=effective_steps, precision=precision, installation=installation,
+                progress=progress,
             )
-            started = time.monotonic()
-            generation_prompt = prompt.strip()
-            frames_output = pipeline(
-                image=start,
-                last_image=end,
-                prompt=generation_prompt,
-                height=height,
-                width=width,
-                num_frames=frames,
-                guidance_scale=sampling_profile.guidance,
-                guidance_scale_2=sampling_profile.guidance,
-                num_inference_steps=effective_steps,
-                generator=torch.Generator("cuda").manual_seed(seed),
-                callback_on_step_end=_denoise_progress_callback(
-                    progress,
-                    seed=seed,
-                    steps=effective_steps,
-                ),
-            ).frames[0]
-            progress.phase(f"encode AnimeGen-I2V seed {seed}")
-            export_to_video(frames_output, job_output.as_posix(), fps=fps)
-            elapsed_seconds = time.monotonic() - started
-            memory = cuda_memory_stats(torch, "cuda")
-            config_payload = {
-                "kind": f"animegen-i2v-{sampling}-config",
-                "model": {
-                    "repo_id": "aidealab/AnimeGen-I2V",
-                    "revision": ANIMEGEN_MODEL_REVISION,
-                    "path": animegen_model.as_posix(),
-                },
-                "base_model": {
-                    "repo_id": "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
-                    "revision": ANIMEGEN_BASE_MODEL_REVISION,
-                    "path": base_model.as_posix(),
-                },
-                "request": {
-                    "prompt": generation_prompt,
-                    "image": image.as_posix(),
-                    "last_image": last_image.as_posix() if last_image is not None else None,
-                    "keyframe_fit": keyframe_fit,
-                    "width": width,
-                    "height": height,
-                    "frames": frames,
-                    "fps": fps,
-                    "sampling": sampling,
-                    "steps": effective_steps,
-                    "guidance": sampling_profile.guidance,
-                    "flow_shift": sampling_profile.flow_shift,
-                    "precision": precision,
-                    "seed": seed,
-                },
-                "runtime": {
-                    "scheduler": type(pipeline.scheduler).__name__,
-                    "storage_dtype": "float8_e4m3fn" if precision == "fp8" else "bfloat16",
-                    "compute_dtype": "bfloat16",
-                    "offload": (
-                        "leaf-level group offload with streamed on-demand pinning"
-                        if precision == "bf16"
-                        else "leaf-level group offload with CUDA stream prefetch"
-                    ),
-                    "cuda_memory": memory,
-                },
-                "elapsed_seconds": round(elapsed_seconds, 3),
-            }
-            if sampling_profile.lightning:
-                config_payload["lightning"] = {
-                    "repo_id": "lightx2v/Wan2.2-Lightning",
-                    "revision": ANIMEGEN_LIGHTNING_REVISION,
-                    "path": lightning_model.as_posix(),
-                }
-            config.write_text(
-                json.dumps(config_payload, ensure_ascii=False, indent=2) + "\n",
-                encoding="utf-8",
-            )
-            results.append(
-                AnimeGenI2VResult(
-                    output=job_output,
-                    config=config,
-                    image=image,
-                    last_image=last_image,
-                    width=width,
-                    height=height,
-                    frames=frames,
-                    fps=fps,
-                    sampling=sampling,
-                    steps=effective_steps,
-                    guidance=sampling_profile.guidance,
-                    flow_shift=sampling_profile.flow_shift,
-                    scheduler=type(pipeline.scheduler).__name__,
-                    precision=precision,
-                    seed=seed,
-                    elapsed_seconds=elapsed_seconds,
-                    cuda_memory=memory,
-                    keyframe_fit=keyframe_fit,
-                )
-            )
+            results.append(result)
             if on_output is not None:
-                on_output(results[-1])
-
+                on_output(result)
         progress.phase("AnimeGen-I2V generation completed")
         return tuple(results)
     finally:
@@ -419,6 +253,126 @@ def generate_animegen_i2v_seed_sweep(
         torch.cuda.empty_cache()
         # Streamed offloading pins the models in RAM, and empty_cache only returns video memory.
         torch.accelerator.empty_host_cache()
+
+
+def _generate_clip(
+    clip: AnimeGenClip,
+    *,
+    torch: Any,
+    pipeline: Any,
+    export_to_video: Any,
+    sampling: str,
+    profile: AnimeGenSamplingProfile,
+    steps: int,
+    precision: str,
+    installation: AnimeGenInstallation,
+    progress: StatusReporter,
+) -> AnimeGenI2VResult:
+    from aigen.image_io import fit_image_canvas, picture_on_white
+
+    start = picture_on_white(clip.image)
+    width, height = _canvas_size(
+        start.width,
+        start.height,
+        max_area=ANIMEGEN_MAX_AREA,
+        multiple_of=pipeline.vae_scale_factor_spatial * pipeline.transformer.config.patch_size[1],
+    )
+    start = fit_image_canvas(start, (width, height), clip.keyframe_fit)
+    end = (
+        fit_image_canvas(picture_on_white(clip.last_image), (width, height), clip.keyframe_fit)
+        if clip.last_image is not None
+        else None
+    )
+    clip.output.parent.mkdir(parents=True, exist_ok=True)
+    torch.cuda.reset_peak_memory_stats()
+    progress.begin(steps, f"AnimeGen-I2V {sampling} seed {clip.seed}")
+    started = time.monotonic()
+    prompt = clip.prompt.strip()
+    frames = pipeline(
+        image=start,
+        last_image=end,
+        prompt=prompt,
+        height=height,
+        width=width,
+        num_frames=clip.frames,
+        guidance_scale=profile.guidance,
+        guidance_scale_2=profile.guidance,
+        num_inference_steps=steps,
+        generator=torch.Generator("cuda").manual_seed(clip.seed),
+        callback_on_step_end=_denoise_progress_callback(progress, seed=clip.seed, steps=steps),
+    ).frames[0]
+    progress.phase(f"encode AnimeGen-I2V seed {clip.seed}")
+    export_to_video(frames, clip.output.as_posix(), fps=clip.fps)
+    elapsed_seconds = time.monotonic() - started
+    memory = cuda_memory_stats(torch, "cuda")
+    config = {
+        "kind": f"animegen-i2v-{sampling}-config",
+        "model": {
+            "repo_id": "aidealab/AnimeGen-I2V",
+            "revision": ANIMEGEN_MODEL_REVISION,
+            "path": installation.model.as_posix(),
+        },
+        "base_model": {
+            "repo_id": "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
+            "revision": ANIMEGEN_BASE_MODEL_REVISION,
+            "path": installation.base.as_posix(),
+        },
+        "request": {
+            "prompt": prompt,
+            "image": clip.image.as_posix(),
+            "last_image": clip.last_image.as_posix() if clip.last_image is not None else None,
+            "keyframe_fit": clip.keyframe_fit,
+            "width": width,
+            "height": height,
+            "frames": clip.frames,
+            "fps": clip.fps,
+            "sampling": sampling,
+            "steps": steps,
+            "guidance": profile.guidance,
+            "flow_shift": profile.flow_shift,
+            "precision": precision,
+            "seed": clip.seed,
+        },
+        "runtime": {
+            "scheduler": type(pipeline.scheduler).__name__,
+            "storage_dtype": "float8_e4m3fn" if precision == "fp8" else "bfloat16",
+            "compute_dtype": "bfloat16",
+            "offload": (
+                "leaf-level group offload with streamed on-demand pinning"
+                if precision == "bf16"
+                else "leaf-level group offload with CUDA stream prefetch"
+            ),
+            "cuda_memory": memory,
+        },
+        "elapsed_seconds": round(elapsed_seconds, 3),
+    }
+    if profile.lightning:
+        config["lightning"] = {
+            "repo_id": "lightx2v/Wan2.2-Lightning",
+            "revision": ANIMEGEN_LIGHTNING_REVISION,
+            "path": installation.lightning.as_posix(),
+        }
+    clip.config.write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return AnimeGenI2VResult(
+        output=clip.output,
+        config=clip.config,
+        image=clip.image,
+        last_image=clip.last_image,
+        width=width,
+        height=height,
+        frames=clip.frames,
+        fps=clip.fps,
+        sampling=sampling,
+        steps=steps,
+        guidance=profile.guidance,
+        flow_shift=profile.flow_shift,
+        scheduler=type(pipeline.scheduler).__name__,
+        precision=precision,
+        seed=clip.seed,
+        elapsed_seconds=elapsed_seconds,
+        cuda_memory=memory,
+        keyframe_fit=clip.keyframe_fit,
+    )
 
 
 def _load_pipeline(
@@ -562,31 +516,22 @@ def _denoise_progress_callback(
     return callback
 
 
-def _validate_request(
-    *,
-    prompt: str,
-    image: Path,
-    last_image: Path | None,
-    output: Path,
-    seeds: Sequence[int],
-) -> tuple[Path, Path | None, Path, tuple[int, ...]]:
-    if not prompt.strip():
+def _validate_clip(clip: AnimeGenClip) -> AnimeGenClip:
+    if not clip.prompt.strip():
         raise AnimeGenI2VError("video motion prompt must not be empty")
-    image = image.expanduser().resolve()
-    last_image = last_image.expanduser().resolve() if last_image is not None else None
-    output = output.expanduser().resolve()
+    image = clip.image.expanduser().resolve()
+    last_image = clip.last_image.expanduser().resolve() if clip.last_image is not None else None
+    clip = replace(clip, image=image, last_image=last_image, output=clip.output.expanduser().resolve())
     if not image.is_file():
         raise AnimeGenI2VError(f"start image does not exist: {image}")
     if last_image is not None and not last_image.is_file():
         raise AnimeGenI2VError(f"end image does not exist: {last_image}")
-    if output.suffix.lower() != ".mp4":
+    if clip.output.suffix.lower() != ".mp4":
         raise AnimeGenI2VError("AnimeGen-I2V output must use the .mp4 extension")
-    normalized_seeds = tuple(seeds)
-    if not normalized_seeds:
-        raise AnimeGenI2VError("AnimeGen-I2V requires at least one seed")
-    if len(set(normalized_seeds)) != len(normalized_seeds):
-        raise AnimeGenI2VError("AnimeGen-I2V seed sweep contains duplicate seeds")
-    return image, last_image, output, normalized_seeds
+    for path in (clip.output, clip.config):
+        if path.exists():
+            raise AnimeGenI2VError(f"output already exists: {path}")
+    return clip
 
 
 def _animegen_model_root() -> Path:

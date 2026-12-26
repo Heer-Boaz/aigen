@@ -81,7 +81,7 @@ from aigen.workflow_graph import (
     ArtifactType,
     ExtractVideoFramesNode, ExportFramesNode,
     FramePostprocessNode,
-    AnimationNode, FramePixelTransform, CompareFramesNode, CompareAnimationsNode, InspectFramesNode, PackSpriteSheetNode,
+    AnimationNode, AnimeGenI2VNode, FramePixelTransform, CompareFramesNode, CompareAnimationsNode, InspectFramesNode, PackSpriteSheetNode,
     ImageEditNode,
     CharacterEditNode,
     BindMaskNode, SamSegmentNode, CharacterRefineNode,
@@ -113,7 +113,7 @@ from aigen.workflow_provenance import workflow_node_provenance
 from aigen.workflow_character_execution import execute_character_node
 from aigen.workflow_results import NodeResultManifest, load_node_result
 from aigen.workflow_video_execution import (
-    VIDEO_EXECUTION_NODES, VIDEO_SEED_SWEEP_NODES, execute_video_node, execute_video_seed_sweep,
+    SHARED_VIDEO_MODEL_NODES, VIDEO_EXECUTION_NODES, VideoClip, execute_video_clips, execute_video_node,
 )
 from aigen.media_timing import load_audio_track, video_audio_track
 from aigen.lora_weights import inspect_lora_weights
@@ -604,9 +604,10 @@ def _next_execution_group(
     pending: Sequence[_PendingNodeExecution],
     order_index: Mapping[str, int],
 ) -> tuple[_PendingNodeExecution, ...]:
+    # A video model waits for the other nodes, so that all videos are ready and load it once.
     ordered = sorted(
         pending,
-        key=lambda item: order_index[item.node.id],
+        key=lambda item: (isinstance(item.node, SHARED_VIDEO_MODEL_NODES), order_index[item.node.id]),
     )
     key = _execution_group_key(ordered[0])
     return (ordered[0], *(item for item in ordered[1:] if _execution_group_key(item) == key))
@@ -617,15 +618,26 @@ def _execution_group_key(item: _PendingNodeExecution) -> tuple[str, str]:
         return "image-edit", _image_edit_batch_key(cast(_ResolvedImageEditPlan, item.image_edit_plan))
     if isinstance(item.node, ImagePostprocessNode):
         return "image-postprocess", _digest(execution_config_payload(item.compiled_node.config))
-    if isinstance(item.node, VIDEO_SEED_SWEEP_NODES):
+    if isinstance(item.node, SHARED_VIDEO_MODEL_NODES):
         config = execution_config_payload(item.compiled_node.config)
-        del config["seed"], config["seed_mode"]
-        return item.node.kind, _digest({
-            "config": config,
-            "inputs": {port: [artifact.identity for artifact in artifacts] for port, artifacts in item.inputs.items()},
-            "provenance": item.provenance.model_dump(mode="json"),
-        })
+        if isinstance(item.node, AnimeGenI2VNode):
+            shared: dict[str, object] = {name: config[name] for name in ("sampling", "steps", "precision")}
+        else:
+            del config["seed"], config["seed_mode"]
+            shared = {"config": config, "inputs": _input_identities(item)}
+        return item.node.kind, _digest({**shared, "provenance": item.provenance.model_dump(mode="json")})
     return "node", item.node.id
+
+
+def _input_identities(item: _PendingNodeExecution) -> dict[str, list[str]]:
+    return {port: [artifact.identity for artifact in artifacts] for port, artifacts in item.inputs.items()}
+
+
+def _video_clip_name(item: _PendingNodeExecution) -> str:
+    """Nodes that ask for the same video share one clip, however their seed was chosen."""
+    config = execution_config_payload(item.compiled_node.config)
+    del config["seed_mode"]
+    return f"seed-{config['seed']}-{_digest({'config': config, 'inputs': _input_identities(item)})[:12]}"
 
 
 def _is_batchable_image_edit(
@@ -707,7 +719,7 @@ def _execute_group(
             group, node_cache=node_cache, node_progress_sink=node_progress_sink,
             record_dir=record_dir, on_completed=on_completed,
         )
-    elif isinstance(group[0].node, VIDEO_SEED_SWEEP_NODES):
+    elif isinstance(group[0].node, SHARED_VIDEO_MODEL_NODES):
         _execute_video_group(
             group, node_cache=node_cache, node_progress_sink=node_progress_sink,
             record_dir=record_dir, on_completed=on_completed,
@@ -797,26 +809,20 @@ def _execute_video_group(
     record_dir: Path,
     on_completed: Callable[[_PendingNodeExecution, _NodeOutcome], None],
 ) -> None:
-    by_seed: dict[int, list[_PendingNodeExecution]] = {}
+    by_clip: dict[str, list[_PendingNodeExecution]] = {}
     for item in group:
-        seed = item.compiled_node.config.seed
-        by_seed.setdefault(seed, []).append(item)
-    seeds = tuple(by_seed)
+        by_clip.setdefault(_video_clip_name(item), []).append(item)
+    clips = tuple(VideoClip(name, items[0].compiled_node, items[0].inputs) for name, items in by_clip.items())
 
-    def completed(seed: int, generated: dict[str, GeneratedNodeOutput]) -> None:
-        items = by_seed.pop(seed, None)
-        if items is None:
-            raise WorkflowExecutionError(f"unexpected or duplicate video seed-sweep output: {seed}")
-        for item in items:
+    def completed(name: str, generated: dict[str, GeneratedNodeOutput]) -> None:
+        for item in by_clip.pop(name):
             with node_cache.begin(item.signature, node_kind=item.node.kind, provenance=item.provenance) as write:
                 on_completed(item, _publish_generated(write, item, generated, record_dir))
 
-    first = group[0]
     with _node_progress(tuple(item.node.id for item in group), node_progress_sink, record_dir) as progress:
-        execute_video_seed_sweep(first.compiled_node, first.inputs, seeds, record_dir / "outputs",
-                                 progress=progress, on_output=completed)
-    if by_seed:
-        raise WorkflowExecutionError("video seed sweep did not publish every requested output")
+        execute_video_clips(clips, record_dir / "outputs", progress=progress, on_output=completed)
+    if by_clip:
+        raise WorkflowExecutionError(f"the video model did not make every requested clip: {', '.join(by_clip)}")
 
 
 def _create_run_dir(workflow_root: Path, workflow_id: str, run_id: str | None) -> Path:
@@ -1163,8 +1169,8 @@ def _publish_generated(
         measured_outputs=measured, record_dir=record_dir.as_posix(),
         case_record=(record_dir / "backend" / "cases" / f"{item.case_id}.json").as_posix()
         if _is_batchable_image_edit(item.image_edit_plan)
-        else (record_dir / "outputs" / f"seed-{config['seed']}" / "backend-result.json").as_posix()
-        if isinstance(item.node, VIDEO_SEED_SWEEP_NODES)
+        else (record_dir / "outputs" / _video_clip_name(item) / "backend-result.json").as_posix()
+        if isinstance(item.node, SHARED_VIDEO_MODEL_NODES)
         else (record_dir / "outputs" / "backend-result.json").as_posix()
         if isinstance(item.node, (CharacterEditNode, CharacterRefineNode, SamSegmentNode)) else None,
     )

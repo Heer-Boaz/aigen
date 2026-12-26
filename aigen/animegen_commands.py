@@ -60,52 +60,25 @@ def run_animegen_command(
     *,
     progress: StatusReporter,
 ) -> int:
-    from aigen.generation.animegen_i2v import (
-        AnimeGenI2VError,
-        generate_animegen_i2v,
-        generate_animegen_i2v_seed_sweep,
-    )
+    from aigen.generation.animegen_i2v import AnimeGenClip, AnimeGenI2VError, generate_animegen_i2v
 
     seeds = tuple(args.seed or (42,))
+    clips = tuple(AnimeGenClip(
+        prompt=args.prompt, image=args.image, last_image=args.last_image,
+        output=args.output if len(seeds) == 1
+        else args.output.with_name(f"{args.output.stem}-seed{seed}{args.output.suffix}"),
+        frames=args.frames, fps=args.fps, seed=seed, keyframe_fit=args.keyframe_fit,
+    ) for seed in seeds)
     try:
-        if len(seeds) == 1:
-            result = generate_animegen_i2v(
-                prompt=args.prompt,
-                image=args.image,
-                last_image=args.last_image,
-                output=args.output,
-                frames=args.frames,
-                fps=args.fps,
-                sampling=args.sampling,
-                steps=args.steps,
-                precision=args.precision,
-                keyframe_fit=args.keyframe_fit,
-                seed=seeds[0],
-                progress=progress,
-            )
-            payload = result.to_json()
-        else:
-            results = generate_animegen_i2v_seed_sweep(
-                prompt=args.prompt,
-                image=args.image,
-                last_image=args.last_image,
-                output=args.output,
-                frames=args.frames,
-                fps=args.fps,
-                sampling=args.sampling,
-                steps=args.steps,
-                precision=args.precision,
-                keyframe_fit=args.keyframe_fit,
-                seeds=seeds,
-                progress=progress,
-            )
-            payload = {
-                "status": "completed",
-                "kind": f"animegen-i2v-{args.sampling}-seed-sweep",
-                "sampling": args.sampling,
-                "seeds": list(seeds),
-                "results": [result.to_json() for result in results],
-            }
+        results = generate_animegen_i2v(clips, sampling=args.sampling, steps=args.steps,
+                                        precision=args.precision, progress=progress)
+        payload = results[0].to_json() if len(seeds) == 1 else {
+            "status": "completed",
+            "kind": f"animegen-i2v-{args.sampling}-seed-sweep",
+            "sampling": args.sampling,
+            "seeds": list(seeds),
+            "results": [result.to_json() for result in results],
+        }
     except AnimeGenI2VError as error:
         dump_json(stderr, command_error_payload(error), pretty=True)
         return 1

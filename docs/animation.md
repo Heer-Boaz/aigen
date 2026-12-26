@@ -232,7 +232,7 @@ planted feet get the same pixels in every frame and on every sheet. Aligned afte
 `assets/workflows/` holds examples.
 
 - `sprite-set.toml`: the coin as an animation and as a single picture that turns, see below. It needs nothing else.
-- `drawing-to-video.json`: a drawing that walks, for [an animation from one drawing](#from-one-drawing-to-an-animation). It needs the AnimeGen model.
+- `drawing-to-loop.json`: a drawing that walks in a loop, for [an animation from one drawing](#from-one-drawing-to-an-animation). It needs the AnimeGen model.
 
 These read art from a checkout of `gamecart-2023` beside this one.
 
@@ -375,31 +375,37 @@ speed = 0.4
 
 ### From one drawing to an animation
 
-A video model moves a single drawing. `assets/workflows/drawing-to-video.json`
-does so with two seeds and numbers the frames. Your drawing shows the whole
-figure from the side that the game needs, on a plain background, with room
-around it: a figure that walks out of the picture is lost.
+A video model moves a single drawing, in two steps that
+`assets/workflows/drawing-to-loop.json` does. The first video goes from the
+drawing to the movement. One pose from the middle of the movement then becomes
+both the first and the last image of a second video, so that video is a loop and
+the figure stays in its place.
+
+Your drawing shows the whole figure from the side that the game needs, on a
+plain background, with room around it: a figure that walks out of the picture
+is lost.
 
 ```bash
-.venv/bin/aigen workflow run --input assets/workflows/drawing-to-video.json \
-  --set drawing.path=hero_side.png --set "video-1.prompt=He walks to the left." \
-  --save video-1=hero_walk.mp4 --save frames-1=/tmp/frames.png
+W="--input assets/workflows/drawing-to-loop.json --set drawing.path=hero_side.png"
+.venv/bin/aigen workflow run $W --set "video.prompt=He walks to the left." --save frames=/tmp/frames.png
+# choose the pose with the widest stride, here number 36
+.venv/bin/aigen workflow run $W --set "video.prompt=He walks to the left." --set pose.frames=36 \
+  --set "loop-1.prompt=He keeps walking in place, facing left." \
+  --save loop-1=hero_walk.mp4 --save loop-frames-1=/tmp/loop.png
 ```
 
 The prompt is one short movement, as in [AI prompting guidelines](AI-PROMPTING-GUIDELINES.md).
-Keep the 8 steps: with 4, quick arms and legs become transparent. A video takes
-some five minutes with 16 GB of video memory. Take one drawing per run: the model
-needs some 64 GB of RAM, and loading it again for a second drawing nearly filled
-88 GB. Look at the frames before you go
-on. The figure stands still at first, and a model can invent something that was
-never there. Clothes that hide the legs give no walk.
+Keep the 8 steps: with 4, quick arms and legs become transparent. Look at the
+frames before you go on. A model can invent something that was never there, and
+one seed can walk well where another shuffles. Clothes that hide the legs give
+no walk. For standing still, the drawing itself is the first and the last image.
 
 Then the video is a source like any sheet:
 
 ```toml
 [animations.walk]
 video = "hero_walk.mp4"
-frames = "35-48/2"                          # one step, every other frame
+frames = "1-32/4"                           # 33 frames; the last one is the first again
 min_area = 5000                             # drops what lies beside the figure
 scale = 0.14
 anchor = "head"
@@ -407,9 +413,13 @@ holds = "7"
 speed = -0.33
 ```
 
-Choose the last frame just before the pose of the first one comes back. When
-both legs look the same, one step is enough for a loop. `walk-footing` then says
-how fast the game should move the figure.
+`walk-footing` says how fast the game should move the figure.
+
+Loading the model takes minutes and some 64 GB of RAM, a video of 33 frames
+little more than one minute with 16 GB of video memory. Videos with the same
+sampling, steps and precision share one load, also with other drawings and
+prompts. So make all movements of a figure in one run, with a
+[script](#write-a-workflow-as-a-script).
 
 ## Quick work from the command line
 
