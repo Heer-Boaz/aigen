@@ -416,7 +416,7 @@ def node_description(node: WorkflowNode) -> str:
     if isinstance(node, InspectFramesNode):
         return "Check visible bounds, disconnected areas, edges and alignment. Base rows measure the lowest visible band. Tile size only affects the report."
     if isinstance(node, ScaleFramesNode):
-        return "Scale every frame by one factor, averaging whole areas. Give each sheet the factor that makes its figures as large as on the others. Alpha from the threshold up becomes opaque, the rest transparent. Mirror swaps left and right. Whole factors above 1 enlarge pixels."
+        return "Scale every frame by one factor, averaging whole areas. Give each sheet the factor that makes its figures as large as on the others. Alpha from the threshold up becomes opaque, the rest transparent. Mirror swaps left and right. Keep pivot is for frames that are already aligned: the middle of their bottom edge stays exactly between two pixels, so that planted feet get the same pixels in every frame and sheet. Whole factors above 1 enlarge pixels."
     if isinstance(node, NudgeFramesNode):
         return "Move single frames. One line per frame: number x y, in pixels to the right and down. Frames count from 1. Unlisted frames stay. When a figure sticks out, all frames grow at the sides and the top. The bottom edge is the floor and cuts off what comes below."
     if isinstance(node, MatchFrameColorsNode):
@@ -434,7 +434,7 @@ def node_description(node: WorkflowNode) -> str:
     if isinstance(node, TimeFramesNode):
         return "Set how many ticks each frame stays, at FPS ticks a second: one number for all, or one for each. Repeat plays the sequence more often, to judge a loop. Audio is dropped."
     if isinstance(node, ExportFramesNode):
-        return "Write each frame to a file of its own. {number} counts from 1. Existing files are protected, unless Replace is on."
+        return "Write each frame to a file of its own. {number} counts from First, and may come more than once. Existing files are protected, unless Replace is on."
     if isinstance(node, CompareFramesNode):
         return "Compare neighbors, include the loop seam, or compare with the first frame. A reference image or matching sequence overrides pairing. Tolerance filters the change count and heatmap. Mean error uses all pixels."
     if isinstance(node, ImageExportNode):

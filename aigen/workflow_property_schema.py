@@ -36,7 +36,7 @@ PRIMARY_FIELDS = {
     NodeKind.PACK_SPRITE_SHEET: ('columns', 'margin', 'spacing'),
     NodeKind.INSPECT_FRAMES: ('columns', 'tile_size', 'threshold', 'base_rows', 'min_area'),
     NodeKind.COMPARE_FRAMES: ('pairing', 'view', 'columns', 'tile_size', 'tolerance'),
-    NodeKind.SCALE_FRAMES: ('factor', 'mirror', 'sharpen', 'threshold'),
+    NodeKind.SCALE_FRAMES: ('factor', 'mirror', 'keep_pivot', 'sharpen', 'threshold'),
     NodeKind.NUDGE_FRAMES: ('offsets',),
     NodeKind.MATCH_FRAME_COLORS: ('strength', 'measure'),
     NodeKind.MAKE_PALETTE: ('colors', 'bits'),
@@ -45,7 +45,7 @@ PRIMARY_FIELDS = {
     NodeKind.TRIM_FRAMES: ('pivot', 'together'),
     NodeKind.PICK_FRAMES: ('frames',),
     NodeKind.TIME_FRAMES: ('fps', 'holds', 'repeat'),
-    NodeKind.EXPORT_FRAMES: ('path', 'filename', 'replace'),
+    NodeKind.EXPORT_FRAMES: ('path', 'filename', 'first', 'replace'),
     NodeKind.ASSEMBLE_VIDEO: ('audio_policy', 'background'),
 }
 

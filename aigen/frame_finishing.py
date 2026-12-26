@@ -108,9 +108,18 @@ def parse_picks(text: str, frames: int | None = None) -> tuple[int, ...]:
     return tuple(picks)
 
 
-def scale_frame(image: Image.Image, factor: float, sharpen: int, threshold: int) -> Image.Image:
-    size = max(1, round(image.width * factor)), max(1, round(image.height * factor))
-    return _averaged(image, size, (0, 0, *image.size), sharpen, threshold)
+def scale_frame(image: Image.Image, factor: float, sharpen: int, threshold: int, keep_pivot: bool = False) -> Image.Image:
+    """With `keep_pivot`, the middle of the bottom edge stays exactly between two pixels, at every width and factor."""
+    if not keep_pivot:
+        size = max(1, round(image.width * factor)), max(1, round(image.height * factor))
+        return _averaged(image, size, (0, 0, *image.size), sharpen, threshold)
+    pivot = image.width // 2
+    half, height = math.ceil((image.width - pivot) * factor), math.ceil(image.height * factor)
+    middle, floor = math.ceil(half / factor), math.ceil(height / factor)
+    around = Image.new("RGBA", (2 * middle, floor))
+    around.paste(image, (middle - pivot, floor - image.height))
+    box = middle - half / factor, floor - height / factor, middle + half / factor, floor
+    return _averaged(around, (2 * half, height), box, sharpen, threshold)
 
 
 def _averaged(image: Image.Image, size: tuple[int, int], box: tuple[float, float, float, float],

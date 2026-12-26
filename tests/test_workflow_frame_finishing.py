@@ -40,6 +40,14 @@ class FrameFinishingTests(unittest.TestCase):
         self.assertEqual(scale_frame(opaque, 3, 0, 128).tobytes(),
                          opaque.resize((6, 3), Image.Resampling.NEAREST).tobytes())
 
+    def test_the_pivot_stays_between_the_same_pixels_at_every_width(self):
+        for width in (40, 41, 46, 53):
+            image = Image.new("RGBA", (width, 20))
+            image.paste((40, 80, 120, 255), (width // 2 - 9, 11, width // 2 + 9, 20))
+            small = scale_frame(image, 1 / 3, 0, 128, keep_pivot=True)
+            middle = small.width // 2
+            self.assertEqual(small.getbbox(), (middle - 3, small.height - 3, middle + 3, small.height))
+
     def test_a_palette_serves_all_images_and_fits_the_machine(self):
         red, blue = (Image.new("RGBA", (4, 4), color) for color in ((201, 3, 9, 255), (4, 5, 250, 255)))
         blue.putpixel((0, 0), (9, 200, 9, 0))
@@ -169,7 +177,7 @@ class FrameFinishingTests(unittest.TestCase):
         for sheet, frames in parts.items():
             indexed = flow.add("apply-palette", f"{sheet}-indexed", images=frames, palette=palette)
             flow.add("export-frames", f"{sheet}-export", images=indexed, path=str(root / "game"),
-                     filename=sheet + "_{number}@pivot=bottom")
+                     filename=sheet + "_{number}@pivot=bottom", first=1 if sheet == "walk" else 2)
         # One frame can be the picture that others look at, and both sheets get the same change.
         walk, jump = (Step(f"{sheet}-small", NodeKind.SCALE_FRAMES) for sheet in ("walk", "jump"))
         like = flow.add("pick-frames", "like", images=jump, frames="2")
@@ -185,7 +193,7 @@ class FrameFinishingTests(unittest.TestCase):
         result = run()
         files = sorted((root / "game").iterdir())
         self.assertEqual([path.name for path in files], [
-            f"{sheet}_{number}@pivot=bottom.png" for sheet in ("jump", "walk") for number in (1, 2)])
+            f"{name}@pivot=bottom.png" for name in ("jump_2", "jump_3", "walk_1", "walk_2")])
         palettes = set()
         for path in files:
             with Image.open(path) as image:

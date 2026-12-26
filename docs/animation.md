@@ -185,7 +185,7 @@ These nodes take a frame sequence, for instance from **Split sprite sheet** or
 
 | Node | Controls |
 | --- | --- |
-| Scale frames (`scale-frames`) | One `factor` for all frames, averaged over whole areas. `sharpen` is a percentage, 0 for none. Alpha from `threshold` up becomes opaque, the rest transparent. `mirror` swaps left and right. A whole factor above 1 with `sharpen` 0 enlarges pixels. |
+| Scale frames (`scale-frames`) | One `factor` for all frames, averaged over whole areas. `sharpen` is a percentage, 0 for none. Alpha from `threshold` up becomes opaque, the rest transparent. `mirror` swaps left and right. A whole factor above 1 with `sharpen` 0 enlarges pixels. `keep_pivot` is for frames that are already aligned, see below. |
 | Nudge frames (`nudge-frames`) | `offsets`: a line `number x y` per frame, in pixels to the right and down. Frames grow as with **Overlay part**. |
 | Match frame colors (`match-frame-colors`) | Brings each channel to the distribution of the `reference` image, by `strength`. Measured on the frame `measure` and the same for all. Connect a picture to `measured` to use that instead, for the same change on several sheets. |
 | Overlay part (`overlay-part`) | Puts the image `part` on frames. `placements`: a line `number x y [angle] [behind] [mirror] [at x y] [over x y radius]` per frame. The middle of the part comes `x` right of the middle of the bottom edge and `y` above it. It turns counterclockwise at full size, then `factor` and `sharpen` apply. `at` takes another point of the part than its middle, such as the grip of a staff, in pixels from the top left of its own picture. The part turns around that point, which stays on the same place between the pixels at every angle. `over` keeps a circle of the figure in front of the part, such as a fist; four numbers are a box, `left top right bottom`. When a part sticks out, all frames grow equally at the sides and the top; the bottom edge is the floor and cuts off what comes below. |
@@ -194,12 +194,14 @@ These nodes take a frame sequence, for instance from **Split sprite sheet** or
 | Apply palette (`apply-palette`) | Writes indexed PNG frames with the colors of the `palette` picture. Index 0 is transparent. |
 | Pick frames (`pick-frames`) | `frames`: the chosen frames in their order, such as `1-4 8 1` or `4-1`. They keep the time that they stay. |
 | Time frames (`time-frames`) | `holds`: the ticks that each frame stays at `fps`, one number or one per frame. `repeat` plays the sequence more often. |
-| Export frames (`export-frames`) | Writes a file per frame. `{number}` counts from 1. The directory is relative to the workflow file. Existing files are protected, unless `replace` is on. |
+| Export frames (`export-frames`) | Writes a file per frame. `{number}` counts from `first` and may come more than once in `filename`. The directory is relative to the workflow file. Existing files are protected, unless `replace` is on. |
 
 `reference`, `measured` and `part` take an image or a sequence of one frame, for
 instance from **Pick frames**. Frame numbers count from 1. The heads on two sheets are seldom equally large:
 give each sheet its own **Scale frames** factor, and compare a frame of both.
 Align frames before scaling: with **Fit frames**, width and height 0 keep the size.
+Then `keep_pivot` in **Scale frames** keeps the middle of the bottom edge exactly between two pixels, so that
+planted feet get the same pixels in every frame and on every sheet. Aligned after scaling, they slide by a pixel.
 
 `assets/workflows/` holds examples. They read art from a checkout of
 `gamecart-2023` beside this one.

@@ -394,6 +394,7 @@ class ScaleFramesConfig(WorkflowModel):
     sharpen: int = Field(default=60, ge=0)
     threshold: int = Field(default=128, ge=1, le=255)
     mirror: bool = False
+    keep_pivot: bool = False
 
 
 class NudgeFramesConfig(WorkflowModel):
@@ -438,6 +439,7 @@ class TimeFramesConfig(WorkflowModel):
 class ExportFramesConfig(WorkflowModel):
     path: str = ""
     filename: str = "{number}"
+    first: int = Field(default=1, ge=0)
     replace: bool = False
 
 

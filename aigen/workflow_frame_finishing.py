@@ -35,6 +35,7 @@ FRAME_FINISHING_NODES = (
 class CompiledFrameExport:
     directory: Path
     filename: str
+    first: int
     replace: bool
 
 
@@ -43,14 +44,14 @@ def plan_frame_export(config: ExportFramesConfig, base: Path) -> CompiledFrameEx
         raise ValueError("Export frames needs an output directory")
     if "{number}" not in config.filename or "/" in config.filename or "\\" in config.filename:
         raise ValueError(f"Export filename needs {{number}} and no directory: {config.filename!r}")
-    return CompiledFrameExport((base / Path(config.path).expanduser()).resolve(), config.filename, config.replace)
+    return CompiledFrameExport((base / Path(config.path).expanduser()).resolve(), config.filename, config.first, config.replace)
 
 
 def export_frames(config: CompiledFrameExport, images: ImageSequenceArtifact) -> None:
-    """Write each frame under its number, counted from 1. Unless files may be replaced, nothing is written when one exists."""
+    """Write each frame under its number. Unless files may be replaced, nothing is written when one exists."""
     destinations = [
         config.directory / (config.filename.replace("{number}", str(number)) + Path(path).suffix)
-        for number, path in enumerate(images.paths, 1)
+        for number, path in enumerate(images.paths, config.first)
     ]
     existing = next((path for path in destinations if path.exists() or path.is_symlink()), None)
     if existing is not None and not config.replace:
@@ -120,7 +121,7 @@ def finish_frames(
     if isinstance(node, ScaleFramesNode):
         config = node.config
         finish = lambda number, frame: scale_frame(ImageOps.mirror(frame) if config.mirror else frame,
-                                                   config.factor, config.sharpen, config.threshold)
+                                                   config.factor, config.sharpen, config.threshold, config.keep_pivot)
     elif isinstance(node, NudgeFramesNode):
         offsets = parse_offsets(node.config.offsets, count)
         shifted = ((_load(images.paths[number - 1]), offset) for number, offset in offsets.items())
