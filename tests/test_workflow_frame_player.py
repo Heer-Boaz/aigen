@@ -13,6 +13,7 @@ from aigen.media_timing import FrameTimeline
 from aigen.progress import SILENT_STATUS
 from aigen.workflow_artifacts import ImageSequenceArtifact
 from aigen.workflow_compilation import compile_workflow_run
+from aigen.workflow_document_io import load_workflow_document
 from aigen.workflow_execution import execute_workflow
 from aigen.workflow_frame_player import FramePlayer, FrameScrubber
 from aigen.workflow_media_results import export_media, frame_thumbnail
@@ -83,6 +84,41 @@ class AnimatedExportTests(unittest.TestCase):
 
 
 class FramePlayerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_report_can_play_a_reference_pair_or_last_to_first_and_restore_the_report(self):
+        examples = Path(__file__).resolve().parents[1] / "assets" / "workflows"
+        for name, a, b, offset in (("compare", "before", "align", 0), ("sheet", "fit", "fit", -1)):
+            with self.subTest(name=name), TemporaryDirectory() as directory:
+                root = Path(directory)
+                doc = load_workflow_document(examples / f"animation-{name}.json")
+                run = execute_workflow(compile_workflow_run(doc, target_node_ids=("compare",)),
+                                       runs_root=root / "runs", progress=SILENT_STATUS)
+                async with open_editor(doc, root, size=(112, 33)) as (app, editor, pilot, filename):
+                    result = WorkflowResults(doc, "compare", root / "runs")
+                    app.push_screen(result)
+                    await pilot.pause()
+                    await result.workers.wait_for_complete()
+                    selector = result.query_one("#result-view-mode", Select)
+                    player = result.query_one(FramePlayer)
+                    self.assertFalse(player.display)
+                    report = result.query_one("#result-output-image", HalfcellImage).image
+                    selector.value = "pair"
+                    await pilot.pause()
+                    for index in (0, 1):
+                        if index:
+                            await pilot.press("right")
+                        await result.workers.wait_for_complete()
+                        self.assertTrue(player.display)
+                        self.assertEqual(player.index, index)
+                        for node, side, expected in ((a, "input", (index + offset) % 12), (b, "output", index)):
+                            frames = load_node_result(run.node_manifests[node]).outputs["images"]
+                            image = result.query_one(f"#result-{side}-image", HalfcellImage).image
+                            self.assertEqual(image.tobytes(), frame_thumbnail(frames, expected, (160, 128)).tobytes())
+                    selector.value = "output"
+                    await pilot.pause()
+                    self.assertFalse(player.display)
+                    self.assertIs(result.query_one("#result-output-image", HalfcellImage).image, report)
+                    await pilot.press("escape")
+
     async def test_step_scrub_compare_play_pause_and_export_in_results(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         doc = animation_workflow_template()

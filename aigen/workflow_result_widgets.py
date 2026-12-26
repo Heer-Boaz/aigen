@@ -55,10 +55,11 @@ class ResultPreview(Container, can_focus=True):
 
 
 @dataclass(frozen=True)
-class InputPreview:
+class ResultImage:
     label: str
     image: Image.Image | None
     sequence: ImageSequenceArtifact | None = None
+    port: str = ""
 
 
 class ResultComparison(Container):
@@ -79,11 +80,13 @@ class ResultComparison(Container):
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
-        self._inputs: list[InputPreview] = []
-        self._output_track: FrameTrack | None = None
+        self._inputs: list[ResultImage] = []
+        self._output = ResultImage('No output selected', None)
+        self._pair: tuple[ResultImage, ResultImage] | None = None
+        self._loop = False
         self.player = FramePlayer()
         self._mode = 'output'
-        self._wide: bool | None = None
+        self._options: tuple[bool, bool] | None = None
 
     def compose(self) -> ComposeResult:
         with Horizontal(id='result-view-controls'):
@@ -92,12 +95,12 @@ class ResultComparison(Container):
             yield Select([], prompt='Compare with input', compact=True, id='result-input-choice')
         with Horizontal(id='result-comparison-panes'):
             with Container(id='result-inputs', classes='result-image-pane'):
-                yield Label('Input', classes='result-image-title', markup=False)
+                yield Label('Input', id='result-input-title', classes='result-image-title', markup=False)
                 with Container(classes='result-image-frame'):
                     yield HalfcellImage(id='result-input-image')
                     yield Label('No recorded input', id='result-input-empty', classes='result-image-empty', markup=False)
             with Container(id='result-output', classes='result-image-pane'):
-                yield Label('Output', classes='result-image-title', markup=False)
+                yield Label('Output', id='result-output-title', classes='result-image-title', markup=False)
                 with Container(classes='result-image-frame'):
                     yield HalfcellImage(id='result-output-image')
                     yield Label('No output selected', id='result-output-empty', classes='result-image-empty', markup=False)
@@ -105,7 +108,6 @@ class ResultComparison(Container):
 
     def on_mount(self) -> None:
         self.clear()
-        self._layout()
 
     def on_resize(self) -> None:
         self._layout()
@@ -113,38 +115,53 @@ class ResultComparison(Container):
     def _layout(self) -> None:
         wide = self.size.width >= 100
         selector = self.query_one('#result-view-mode', Select)
-        if wide != self._wide:
-            self._wide = wide
+        options = wide, self._pair is not None
+        if options != self._options:
+            self._options = options
             choices = [('Output', 'output'), ('Input', 'input')]
             if wide:
                 choices.insert(1, ('Compare', 'compare'))
+                if self._pair:
+                    choices.insert(1, ('Play A/B', 'pair'))
             with selector.prevent(Select.Changed):
                 selector.set_options(choices)
-                selector.value = self._mode if wide or self._mode != 'compare' else 'output'
+                selector.value = self._mode if any(mode == self._mode for _, mode in choices) else 'output'
         mode = selector.value
-        self.query_one('#result-inputs').display = mode in ('input', 'compare')
-        self.query_one('#result-output').display = mode in ('output', 'compare')
-        self.query_one('#result-input-choice').display = mode in ('input', 'compare') and bool(self._inputs)
-        self._bind_player()
+        self.query_one('#result-inputs').display = mode != 'output'
+        self.query_one('#result-output').display = mode != 'input'
+        choice = self.query_one('#result-input-choice', Select)
+        choice.display = mode in ('input', 'compare') and bool(self._inputs)
 
-    def _bind_player(self) -> None:
-        mode = self.query_one('#result-view-mode', Select).value
-        choice = self.query_one('#result-input-choice', Select).value
+        if mode == 'pair':
+            left, right = self._pair
+            a, b = ('A · Previous', 'B · Current') if self._loop else ('A · Reference', 'B · Candidate')
+        else:
+            left = self._inputs[choice.value] if isinstance(choice.value, int) else ResultImage('No recorded input', None)
+            right = self._output
+            a, b = 'Input', 'Output'
+
         tracks = []
-        if mode != 'input' and self._output_track is not None:
-            tracks.append(self._output_track)
-        if mode != 'output' and isinstance(choice, int):
-            item = self._inputs[choice]
-            source = item.sequence
-            title = self.query_one('#result-inputs .result-image-title', Label)
-            if source is not None and tracks and len(source.paths) != len(tracks[0].frames.paths):
-                title.update(f'Input · frame 1 of {len(source.paths)} (different length)')
-                self._show_image('input', item.image, item.label)
-            else:
-                title.update('Input')
-                if source is not None:
-                    tracks.append(FrameTrack(self.query_one('#result-input-image', HalfcellImage), source, item.image))
+        if mode != 'input':
+            self._pane('output', b, right, tracks)
+        if mode != 'output':
+            self._pane('input', a, left, tracks, previous=mode == 'pair' and self._loop)
         self.player.set_tracks(tuple(tracks))
+
+    def _pane(self, role: str, title: str, preview: ResultImage, tracks: list[FrameTrack], *, previous: bool = False) -> None:
+        target = self.query_one(f'#result-{role}-image', HalfcellImage)
+        sequence = preview.sequence
+        if sequence is not None and tracks and len(sequence.paths) != len(tracks[0].frames.paths):
+            title += f' · frame 1 of {len(sequence.paths)} (different length)'
+            sequence = None
+        self.query_one(f'#result-{role}-title', Label).update(title)
+        target.display = preview.image is not None
+        if sequence is not None and len(sequence.paths) > 1:
+            tracks.append(FrameTrack(target, sequence, preview.image, previous))
+        elif target.image is not preview.image:
+            target.image = preview.image
+        empty = self.query_one(f'#result-{role}-empty', Label)
+        empty.update(preview.label)
+        empty.display = preview.image is None
 
     @on(Select.Changed, '#result-view-mode')
     def mode_changed(self, event: Select.Changed) -> None:
@@ -155,39 +172,29 @@ class ResultComparison(Container):
     @on(Select.Changed, '#result-input-choice')
     def input_changed(self, event: Select.Changed) -> None:
         if isinstance(event.value, int) and event.value < len(self._inputs):
-            preview = self._inputs[event.value]
-            self._show_image('input', preview.image, preview.label)
-            self._bind_player()
+            self._layout()
 
-    def set_inputs(self, inputs: list[InputPreview]) -> None:
+    def set_inputs(self, inputs: list[ResultImage], *, pairing: str | None = None) -> None:
         self._inputs = inputs
+        self._pair = None
+        self._loop = pairing == 'loop'
+        if pairing in ('reference', 'loop'):
+            by_port = {item.port: item for item in inputs if item.image is not None}
+            candidate = by_port.get('images')
+            reference = candidate if self._loop else by_port.get('reference')
+            if candidate is not None and candidate.sequence is not None and reference is not None:
+                self._pair = reference, candidate
         selector = self.query_one('#result-input-choice', Select)
         previous = selector.value
         with selector.prevent(Select.Changed):
             selector.set_options((f'{index + 1}. {item.label}', index) for index, item in enumerate(inputs))
             selector.value = previous if isinstance(previous, int) and previous < len(inputs) else (0 if inputs else Select.NULL)
-        if inputs:
-            preview = inputs[selector.value]
-            self._show_image('input', preview.image, preview.label)
-        else:
-            self._show_image('input', None, 'No recorded input')
         self._layout()
 
     def set_output(self, preview: Image.Image | None, label: str, sequence: ImageSequenceArtifact | None = None) -> None:
-        self._output_track = (FrameTrack(self.query_one('#result-output-image', HalfcellImage), sequence, preview)
-                              if sequence is not None and preview is not None else None)
-        self._show_image('output', preview, label)
-        self._bind_player()
+        self._output = ResultImage(label, preview, sequence)
+        self._layout()
 
     def clear(self) -> None:
-        self._output_track = None
+        self._output = ResultImage('No output selected', None)
         self.set_inputs([])
-        self._show_image('output', None, 'No output selected')
-
-    def _show_image(self, role: str, preview: Image.Image | None, label: str) -> None:
-        image = self.query_one(f'#result-{role}-image', HalfcellImage)
-        image.image = preview
-        image.display = preview is not None
-        empty = self.query_one(f'#result-{role}-empty', Label)
-        empty.update(label)
-        empty.display = preview is None

@@ -19,7 +19,7 @@ from aigen.manifest_io import ManifestIOError
 from aigen.tui_dialogs import PromptDialog
 from aigen.tui_action_button import ActionButton
 from aigen.tui_result_records import ResultRecords
-from aigen.workflow_result_widgets import InputPreview, ResultComparison, ResultPreview
+from aigen.workflow_result_widgets import ResultImage, ResultComparison, ResultPreview
 from aigen.workflow_artifacts import (AudioArtifact, ImageArtifact, ImageBatchArtifact, ImageCandidate, ImageCollectionArtifact, MaskArtifact,
     ImageSequenceArtifact, KeyframeArtifact, ReferencePackArtifact, VideoArtifact)
 from aigen.workflow_media_results import (MediaCandidate, export_media, media_label, media_path,
@@ -215,13 +215,13 @@ class WorkflowResults(ModalScreen[tuple[str, ImageResultReference] | None]):
                     artifact = artifact.image
                 if isinstance(artifact, (VideoArtifact, ImageSequenceArtifact, AudioArtifact)):
                     try:
-                        previews.append(InputPreview(
+                        previews.append(ResultImage(
                             f"{port.replace('_', ' ').capitalize()} · {media_label(artifact)}",
                             media_preview(artifact, (160, 128)),
-                            artifact if isinstance(artifact, ImageSequenceArtifact) else None,
+                            artifact if isinstance(artifact, ImageSequenceArtifact) else None, port,
                         ))
                     except (OSError, ValueError) as error:
-                        previews.append(InputPreview(f"Input unavailable: {error}", None))
+                        previews.append(ResultImage(f"Input unavailable: {error}", None))
                     continue
                 if isinstance(artifact, (ImageArtifact, MaskArtifact)):
                     files = ((artifact.path, artifact.content_sha256),)
@@ -234,15 +234,15 @@ class WorkflowResults(ModalScreen[tuple[str, ImageResultReference] | None]):
                     if isinstance(artifact, ReferencePackArtifact):
                         label += f" · image {file_index + 1}"
                     if expected_sha256 is None:
-                        previews.append(InputPreview(f"Original input unavailable: legacy record has no file checksum · {input_path}", None))
+                        previews.append(ResultImage(f"Original input unavailable: legacy record has no file checksum · {input_path}", None))
                         continue
                     try:
                         preview = load_thumbnail(Path(input_path), (160, 128), expected_sha256=expected_sha256)
                     except (OSError, ValueError) as error:
                         # Missing historical inputs do not make an existing output unreadable.
-                        previews.append(InputPreview(f"Input unavailable: {input_path}: {error}", None))
+                        previews.append(ResultImage(f"Input unavailable: {input_path}: {error}", None))
                     else:
-                        previews.append(InputPreview(label, preview))
+                        previews.append(ResultImage(label, preview, port=port))
         return previews
 
     @on(ResultPreview.Highlighted)
@@ -265,7 +265,8 @@ class WorkflowResults(ModalScreen[tuple[str, ImageResultReference] | None]):
             previews = await asyncio.to_thread(self._input_previews, inputs)
             if view_id != self._view_id:
                 return
-            self.query_one(ResultComparison).set_inputs(previews)
+            measured = result.details.measured_outputs.get("image", {}) if result.details else {}
+            self.query_one(ResultComparison).set_inputs(previews, pairing=measured.get("report", {}).get("pairing"))
             self._shown_inputs = inputs
         if view_id != self._view_id:
             return

@@ -49,6 +49,12 @@ side by side. Sequences of the same length step together by frame number
 using output timing. For different lengths the input stays at frame 1.
 Choose **Input** to play it on its own.
 
+On a **Compare frames** report, select **Play A/B** to see a connected
+reference on the left and the candidate on the right. With `loop` and no
+reference, the left pane shows the previous frame. Step to frame 1 to
+check the last-to-first transition. Switch back to **Output** to read the
+report. Export on this node always saves the report.
+
 **Export** accepts two extensions for a sequence. Both work with `--save`.
 Playback speed has no effect on the files.
 

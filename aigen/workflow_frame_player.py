@@ -27,6 +27,7 @@ class FrameTrack:
     target: HalfcellImage
     frames: ImageSequenceArtifact
     poster: Image.Image
+    previous: bool = False
 
 
 class FrameScrubber(Static):
@@ -170,6 +171,8 @@ class FramePlayer(Horizontal):
                     self._show(self.index)
 
     async def _thumbnail(self, track: FrameTrack, index: int) -> Image.Image:
+        if track.previous:
+            index = (index - 1) % len(track.frames.paths)
         if index == 0:
             return track.poster
         frames = track.frames

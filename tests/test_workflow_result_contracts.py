@@ -79,14 +79,17 @@ class WorkflowResultContractTests(unittest.TestCase):
             pack = ReferencePackArtifact(path="pack.json", references=(str(path),), identity="pack",
                                          reference_sha256s=(original_hash,))
             inputs = {"references": (image, pack)}
-            self.assertTrue(all(preview is not None for _, preview in WorkflowResults._input_previews(inputs)))
+            previews = WorkflowResults._input_previews(inputs)
+            self.assertEqual(len(previews), 2)
+            self.assertTrue(all(item.image is not None for item in previews))
             Image.new("RGB", (16, 16), "blue").save(path)
             changed = WorkflowResults._input_previews(inputs)
-            self.assertTrue(all(preview is None and "changed" in label for label, preview in changed))
+            self.assertEqual(len(changed), 2)
+            self.assertTrue(all(item.image is None and "changed" in item.label for item in changed))
             legacy = image.model_copy(update={"content_sha256": None})
-            label, preview = WorkflowResults._input_previews({"references": (legacy,)})[0]
-            self.assertIsNone(preview)
-            self.assertIn("legacy", label)
+            preview = WorkflowResults._input_previews({"references": (legacy,)})[0]
+            self.assertIsNone(preview.image)
+            self.assertIn("legacy", preview.label)
 
 
 if __name__ == "__main__":
