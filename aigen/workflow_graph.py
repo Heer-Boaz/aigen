@@ -58,7 +58,10 @@ class NodeKind(StrEnum):
     PACK_SPRITE_SHEET = "pack-sprite-sheet"
     INSPECT_FRAMES = "inspect-frames"
     COMPARE_FRAMES = "compare-frames"
+    CHECK_FOOTING = "check-footing"
+    COMPARE_ANIMATIONS = "compare-animations"
     SCALE_FRAMES = "scale-frames"
+    TURN_FRAMES = "turn-frames"
     NUDGE_FRAMES = "nudge-frames"
     MATCH_FRAME_COLORS = "match-frame-colors"
     MAKE_PALETTE = "make-palette"
@@ -373,6 +376,10 @@ class FitFramesConfig(WorkflowModel):
         return self
 
 
+# The point that a game draws a frame by.
+Pivot: TypeAlias = Literal["bottom", "center"]
+
+
 class InspectFramesConfig(WorkflowModel):
     columns: int = Field(default=4, gt=0)
     tile_size: int = Field(default=192, gt=0)
@@ -389,16 +396,36 @@ class CompareFramesConfig(WorkflowModel):
     tolerance: int = Field(default=0, ge=0, le=254)
 
 
+class CheckFootingConfig(WorkflowModel):
+    speed: float = Field(default=2, allow_inf_nan=False)
+    fps: int = Field(default=60, gt=0)
+    base_rows: int = Field(default=4, gt=0)
+
+
+class CompareAnimationsConfig(WorkflowModel):
+    names: str = ""
+    width: int = Field(default=1600, gt=0)
+    scale: int = Field(default=1, ge=1, le=8)
+    colors: int = Field(default=8, ge=1, le=32)
+    pivot: Pivot = "bottom"
+
+
 class ScaleFramesConfig(WorkflowModel):
     factor: float = Field(default=0.25, gt=0, allow_inf_nan=False)
     sharpen: int = Field(default=60, ge=0)
     threshold: int = Field(default=128, ge=1, le=255)
     mirror: bool = False
     keep_pivot: bool = False
+    pivot: Pivot = "bottom"
+
+
+class TurnFramesConfig(WorkflowModel):
+    turns: str = ""
 
 
 class NudgeFramesConfig(WorkflowModel):
     offsets: str = ""
+    pivot: Pivot = "bottom"
 
 
 class MatchFrameColorsConfig(WorkflowModel):
@@ -419,10 +446,11 @@ class OverlayPartConfig(WorkflowModel):
     placements: str = ""
     factor: float = Field(default=0.25, gt=0, allow_inf_nan=False)
     sharpen: int = Field(default=60, ge=0)
+    pivot: Pivot = "bottom"
 
 
 class TrimFramesConfig(WorkflowModel):
-    pivot: Literal["bottom", "center"] = "bottom"
+    pivot: Pivot = "bottom"
     together: bool = False
 
 
@@ -447,8 +475,8 @@ class ExportFramesConfig(WorkflowModel):
 
 AnimationConfig: TypeAlias = (
     ImagesToFramesConfig | InspectSpriteSheetConfig | SplitSpriteSheetConfig | FitFramesConfig
-    | PackSpriteSheetConfig | InspectFramesConfig | CompareFramesConfig
-    | ScaleFramesConfig | NudgeFramesConfig | MatchFrameColorsConfig | MakePaletteConfig
+    | PackSpriteSheetConfig | InspectFramesConfig | CompareFramesConfig | CheckFootingConfig | CompareAnimationsConfig
+    | ScaleFramesConfig | TurnFramesConfig | NudgeFramesConfig | MatchFrameColorsConfig | MakePaletteConfig
     | ApplyPaletteConfig | OverlayPartConfig | TrimFramesConfig | PickFramesConfig | TimeFramesConfig | ExportFramesConfig
 )
 
@@ -627,6 +655,21 @@ class ScaleFramesNode(WorkflowNodeBase):
     config: ScaleFramesConfig = Field(default_factory=ScaleFramesConfig)
 
 
+class CheckFootingNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.CHECK_FOOTING] = NodeKind.CHECK_FOOTING
+    config: CheckFootingConfig = Field(default_factory=CheckFootingConfig)
+
+
+class CompareAnimationsNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.COMPARE_ANIMATIONS] = NodeKind.COMPARE_ANIMATIONS
+    config: CompareAnimationsConfig = Field(default_factory=CompareAnimationsConfig)
+
+
+class TurnFramesNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.TURN_FRAMES] = NodeKind.TURN_FRAMES
+    config: TurnFramesConfig = Field(default_factory=TurnFramesConfig)
+
+
 class NudgeFramesNode(WorkflowNodeBase):
     kind: Literal[NodeKind.NUDGE_FRAMES] = NodeKind.NUDGE_FRAMES
     config: NudgeFramesConfig = Field(default_factory=NudgeFramesConfig)
@@ -674,8 +717,8 @@ class ExportFramesNode(WorkflowNodeBase):
 
 AnimationNode: TypeAlias = (
     ImagesToFramesNode | InspectSpriteSheetNode | SplitSpriteSheetNode | FitFramesNode
-    | PackSpriteSheetNode | InspectFramesNode | CompareFramesNode
-    | ScaleFramesNode | NudgeFramesNode | MatchFrameColorsNode | MakePaletteNode
+    | PackSpriteSheetNode | InspectFramesNode | CompareFramesNode | CheckFootingNode | CompareAnimationsNode
+    | ScaleFramesNode | TurnFramesNode | NudgeFramesNode | MatchFrameColorsNode | MakePaletteNode
     | ApplyPaletteNode | OverlayPartNode | TrimFramesNode | PickFramesNode | TimeFramesNode
     | ExportFramesNode
 )
@@ -688,7 +731,7 @@ class FramePostprocessNode(WorkflowNodeBase):
 
 # Pixel transforms reuse cached frame files with the current input timing and audio.
 FramePixelTransform: TypeAlias = (
-    FramePostprocessNode | FitFramesNode | ScaleFramesNode | NudgeFramesNode
+    FramePostprocessNode | FitFramesNode | ScaleFramesNode | TurnFramesNode | NudgeFramesNode
     | MatchFrameColorsNode | OverlayPartNode | TrimFramesNode | ApplyPaletteNode
 )
 
@@ -998,6 +1041,19 @@ NODE_DEFINITIONS = MappingProxyType(
             inputs=(_FRAMES_INPUT, PortDefinition("reference", (ArtifactType.IMAGE_SEQUENCE, ArtifactType.IMAGE),
                                                  label="Reference")),
             outputs=(_IMAGE_OUTPUT,),
+        ),
+        NodeKind.CHECK_FOOTING: NodeDefinition(
+            kind=NodeKind.CHECK_FOOTING, label="Check footing",
+            inputs=(_FRAMES_INPUT,), outputs=(_IMAGE_OUTPUT,),
+        ),
+        NodeKind.COMPARE_ANIMATIONS: NodeDefinition(
+            kind=NodeKind.COMPARE_ANIMATIONS, label="Compare animations",
+            inputs=(PortDefinition("images", (ArtifactType.IMAGE_SEQUENCE,), required=True, multiple=True, label="Animations"),),
+            outputs=(_IMAGE_OUTPUT,),
+        ),
+        NodeKind.TURN_FRAMES: NodeDefinition(
+            kind=NodeKind.TURN_FRAMES, label="Turn frames",
+            inputs=(_FRAMES_INPUT,), outputs=(_SEQUENCE_OUTPUT,),
         ),
         NodeKind.SCALE_FRAMES: NodeDefinition(
             kind=NodeKind.SCALE_FRAMES, label="Scale frames",

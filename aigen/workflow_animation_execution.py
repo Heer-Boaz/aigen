@@ -8,6 +8,7 @@ from pathlib import Path
 from PIL import Image
 
 from aigen.animation_frames import fit_frames
+from aigen.animation_reports import check_footing, compare_animations
 from aigen.frame_reports import compare_frames, inspect_frames, inspect_sprite_sheet
 from aigen.image_io import open_image
 from aigen.media_timing import FrameTimeline
@@ -18,7 +19,7 @@ from aigen.workflow_artifacts import (
 )
 from aigen.workflow_cache import GeneratedNodeOutput
 from aigen.workflow_graph import (
-    AnimationNode, ArtifactType, CompareFramesNode, FitFramesNode, ImagesToFramesNode,
+    AnimationNode, ArtifactType, CheckFootingNode, CompareAnimationsNode, CompareFramesNode, FitFramesNode, ImagesToFramesNode,
     InspectFramesNode, InspectSpriteSheetNode, PackSpriteSheetNode, SplitSpriteSheetNode,
 )
 
@@ -73,13 +74,21 @@ def execute_animation_node(
                 return _save_frames(split_sprite_sheet(sheet, config), staging, count=count, fps=config.fps, progress=progress)
             progress.phase(node.title)
             result, report = inspect_sprite_sheet(sheet, node.config)
+    elif isinstance(node, CompareAnimationsNode):
+        progress.phase(node.title)
+        result, report = compare_animations([tuple(map(Path, sequence.paths)) for sequence in inputs["images"]], node.config)
     else:
         sequence = one_artifact(inputs, "images", ImageSequenceArtifact)
         paths = tuple(map(Path, sequence.paths))
         if isinstance(node, FitFramesNode):
             return _save_frames(fit_frames(paths, node.config), staging, count=len(paths), progress=progress)
         progress.phase(node.title)
-        result, report = _render_sequence(node, paths, inputs)
+        if isinstance(node, CheckFootingNode):
+            if sequence.timeline is None:
+                raise ValueError("The frames have no timing. Give them their ticks with Time frames")
+            result, report = check_footing(paths, sequence.timeline, node.config)
+        else:
+            result, report = _render_sequence(node, paths, inputs)
     output = staging / f"{node.kind.value}.png"
     result.save(output)
     return {"image": GeneratedNodeOutput(ArtifactType.IMAGE, (output,), report=report)}

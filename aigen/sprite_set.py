@@ -1,4 +1,4 @@
-"""Describe every animation of one figure in a TOML file, and make its game pictures from the drawn sheets.
+"""Describe every animation of a figure or an effect in a TOML file, and make its game pictures from the drawn sheets.
 
     aigen workflow run --input hero.toml
 
@@ -14,16 +14,18 @@ from typing import Literal
 
 from pydantic import Field, ValidationError, model_validator
 
-from aigen.frame_finishing import numbered_lines, parse_picks, parse_placements
+from aigen.frame_finishing import numbered_lines, parse_picks, parse_placements, parse_turns
 from aigen.workflow_graph import WorkflowModel
 from aigen.workflow_script import Flow, Step
 
 
-# What stays in the middle of the picture: the feet, the middle of the cell on the sheet, or that of the body.
+# What stays in the middle of the picture. On a floor: the feet, the middle of the cell on the sheet, or that of the body.
+# What flies or glows has no floor and keeps the middle of its cell.
 ANCHORS = {
     "feet": {"anchor": "base"},
     "cell": {"anchor": "canvas", "floor": True},
     "body": {"anchor": "centroid", "floor": True},
+    "middle": {"anchor": "canvas"},
 }
 
 
@@ -56,17 +58,25 @@ class Animation(WorkflowModel):
     scale: float = Field(gt=0, allow_inf_nan=False)
     columns: int = Field(default=1, gt=0)
     rows: int = Field(default=1, gt=0)
+    areas: str = ""
     threshold: int = Field(default=128, ge=1, le=255)
     min_area: int = Field(default=1, ge=1)
     frames: str = ""
     first: int = Field(default=1, ge=1)
     mirror: bool = False
-    anchor: Literal["feet", "cell", "body"] = "feet"
+    turns: str = ""
+    anchor: Literal["feet", "cell", "body", "middle"] = "feet"
     like: str = ""
     measure: int = Field(default=0, ge=0)
     offsets: str = ""
     pivots: str = ""
+    holds: str = "4"
+    speed: float = Field(default=0, allow_inf_nan=False)
     parts: dict[str, str] = Field(default_factory=dict)
+
+    @property
+    def pivot(self) -> str:
+        return "center" if self.anchor == "middle" else "bottom"
 
 
 class Variant(WorkflowModel):
@@ -87,6 +97,7 @@ class SpriteSet(WorkflowModel):
     bits: int = Field(default=8, ge=1, le=8)
     sharpen: int = Field(default=60, ge=0)
     foot_rows: int = Field(default=14, gt=0)
+    fps: int = Field(default=60, gt=0)
     reference: Reference | None = None
     parts: dict[str, Part] = Field(default_factory=dict)
     animations: dict[str, Animation] = Field(min_length=1)
@@ -97,6 +108,10 @@ class SpriteSet(WorkflowModel):
         for name, animation in self.animations.items():
             _known(f"{name}.like", [animation.like] if animation.like else [], self.animations)
             _known(f"{name}.parts", animation.parts, self.parts)
+            if animation.areas and (animation.columns, animation.rows) != (1, 1):
+                raise ValueError(f"{name} has areas, or columns and rows, but not both")
+            if animation.speed and animation.pivot == "center":
+                raise ValueError(f"{name}.speed checks feet on a floor, and with anchor middle there is none")
             if animation.like and self.reference is None:
                 raise ValueError(f"{name}.like needs a reference, which has the colors of the figure")
             if animation.like and self.animations[animation.like].like:
@@ -149,12 +164,15 @@ def sprite_set_flow(path: Path) -> Flow:
     # The colors of one animation can depend on those of another.
     for name, animation in sorted(figure.animations.items(), key=lambda item: bool(item[1].like)):
         sheet = flow.add("image-source", path=str(path.parent / animation.sheet))
-        cells = flow.add("split-sprite-sheet", image=sheet, columns=animation.columns, rows=animation.rows,
-                         mode="components", room=0.25, threshold=animation.threshold, min_area=animation.min_area)
+        layout = {"mode": "areas", "areas": animation.areas} if animation.areas else {
+            "mode": "components", "columns": animation.columns, "rows": animation.rows, "room": 0.25}
+        cells = flow.add("split-sprite-sheet", image=sheet, threshold=animation.threshold, min_area=animation.min_area, **layout)
         if animation.frames:
             cells = flow.add("pick-frames", images=cells, frames=animation.frames)
         if animation.mirror:
             cells = flow.add("scale-frames", images=cells, factor=1, sharpen=0, mirror=True)
+        if animation.turns:
+            cells = flow.add("turn-frames", images=cells, turns=_turns(name, animation))
         if reference:
             # Measured at the size of the game, as what it is compared with.
             shown = flow.add("pick-frames", images=cells, frames=str((animation.measure or animation.first) - animation.first + 1))
@@ -172,18 +190,19 @@ def sprite_set_flow(path: Path) -> Flow:
         try:
             for part_name, part in figure.parts.items():
                 if part_name in animation.parts and part_name not in without:
-                    images = flow.add("overlay-part", images=images, part=loose[part_name], sharpen=0,
+                    images = flow.add("overlay-part", images=images, part=loose[part_name], sharpen=0, pivot=animation.pivot,
                                       factor=part.scale / animation.scale, placements=_placements(animation, part, part_name))
             if animation.offsets:
-                images = flow.add("nudge-frames", images=images,
+                images = flow.add("nudge-frames", images=images, pivot=animation.pivot,
                                   offsets=_pixels(animation, animation.offsets, 1 / animation.scale))
         except ValueError as error:
             raise ValueError(f"{name}: {error}") from error
         images = flow.add("scale-frames", images=images, factor=animation.scale * figure.size, sharpen=figure.sharpen,
-                          keep_pivot=True)
+                          keep_pivot=True, pivot=animation.pivot)
         if animation.pivots:
-            images = flow.add("nudge-frames", images=images, offsets=_pixels(animation, animation.pivots, -1))
-        return images
+            images = flow.add("nudge-frames", images=images, pivot=animation.pivot,
+                              offsets=_pixels(animation, animation.pivots, -1))
+        return flow.add("time-frames", images=images, fps=figure.fps, holds=animation.holds)
 
     pictures = {name: finished(name) for name in figure.animations}
     for name, variant in figure.variants.items():
@@ -194,14 +213,34 @@ def sprite_set_flow(path: Path) -> Flow:
                               frames=" ".join(str(number - first + 1) for number in parse_picks(variant.frames)))
         pictures[name] = images
     palette = flow.add("make-palette", "palette", images=list(pictures.values()), colors=figure.colors, bits=figure.bits)
+    names = {pivot: {} for pivot in ("bottom", "center")}
     for name, images in pictures.items():
-        images = flow.add("trim-frames", images=images)
+        variant = figure.variants.get(name)
+        animation = figure.animations[variant.of if variant else name]
+        # On one canvas, to look at and to play. In the game every picture is as small as it can be.
+        images = flow.add("trim-frames", images=images, pivot=animation.pivot, together=True)
         images = flow.add("apply-palette", name, images=images, palette=palette)
-        animation = figure.animations.get(name)
-        flow.add("export-frames", f"{name}-export", images=images, path=str(path.parent / figure.output), replace=True,
-                 filename=figure.filename.replace("{animation}", name), first=animation.first if animation else 1,
+        first = 1 if variant else animation.first
+        names[animation.pivot][name] = images, first
+        trimmed = flow.add("trim-frames", images=images, pivot=animation.pivot)
+        flow.add("export-frames", f"{name}-export", images=trimmed, path=str(path.parent / figure.output), replace=True,
+                 filename=figure.filename.replace("{animation}", name).replace("{pivot}", animation.pivot), first=first,
                  max_width=figure.max_width, max_height=figure.max_height)
+        if animation.speed and not variant:
+            flow.add("check-footing", f"{name}-footing", images=images, speed=animation.speed, fps=figure.fps)
+    for pivot, shown in names.items():
+        if shown:
+            flow.add("compare-animations", "overview" if pivot == "bottom" or not names["bottom"] else "overview-middle",
+                     images=[images for images, _ in shown.values()], pivot=pivot,
+                     names="\n".join(f"{name} {first}" for name, (_, first) in shown.items()))
     return flow
+
+
+def _turns(name: str, animation: Animation) -> str:
+    try:
+        return "\n".join(f"{_number(animation, number)} {angle:g}" for number, angle in parse_turns(animation.turns).items())
+    except ValueError as error:
+        raise ValueError(f"{name}: {error}") from error
 
 
 def _number(animation: Animation, number: int) -> int:

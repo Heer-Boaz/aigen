@@ -24,21 +24,27 @@ class PartPlacement:
 
 
 def numbered_lines(text: str, frames: int | None = None) -> dict[int, list[str]]:
-    """The words of each line, by the frame number in front of them."""
+    """The words of each line, by the frame number in front of them. `1-4` in front gives those frames the same words."""
     lines: dict[int, list[str]] = {}
     for line in text.splitlines():
         if not line.strip():
             continue
-        number, *values = line.split()
-        if not number.isdecimal() or int(number) < 1:
-            raise ValueError(f"{line!r} must start with a frame number, counted from 1")
-        frame = int(number)
-        if frame in lines:
-            raise ValueError(f"Frame {frame} is listed twice")
-        if frames is not None and frame > frames:
-            raise ValueError(f"Frame {frame} is listed, but there are {frames} frames")
-        lines[frame] = values
+        numbers, *values = line.split()
+        first, last = _frame_range(numbers) or (0, 0)
+        if not 1 <= first <= last:
+            raise ValueError(f"{line!r} must start with a frame number, counted from 1, or with a range such as 1-4")
+        for frame in range(first, last + 1):
+            if frame in lines:
+                raise ValueError(f"Frame {frame} is listed twice")
+            if frames is not None and frame > frames:
+                raise ValueError(f"Frame {frame} is listed, but there are {frames} frames")
+            lines[frame] = values
     return lines
+
+
+def _frame_range(text: str) -> tuple[int, int] | None:
+    match = re.fullmatch(r"([0-9]+)(?:-([0-9]+))?", text)
+    return match and (int(match[1]), int(match[2] or match[1]))
 
 
 def parse_offsets(text: str, frames: int | None = None) -> dict[int, tuple[int, int]]:
@@ -97,9 +103,10 @@ def parse_picks(text: str, frames: int | None = None) -> tuple[int, ...]:
     """The numbers of the chosen frames, from numbers and ranges such as `1-4 8 1`."""
     picks: list[int] = []
     for item in text.replace(",", " ").split():
-        if re.fullmatch(r"[0-9]+(-[0-9]+)?", item) is None:
+        ends = _frame_range(item)
+        if ends is None:
             raise ValueError(f"Not a frame or a range of frames: {item!r}")
-        first, last = map(int, (item.split("-") * 2)[:2])
+        first, last = ends
         picks.extend(range(first, last + 1) if first <= last else range(first, last - 1, -1))
     if not picks:
         raise ValueError("Choose at least one frame")
@@ -109,18 +116,37 @@ def parse_picks(text: str, frames: int | None = None) -> tuple[int, ...]:
     return tuple(picks)
 
 
-def scale_frame(image: Image.Image, factor: float, sharpen: int, threshold: int, keep_pivot: bool = False) -> Image.Image:
-    """With `keep_pivot`, the middle of the bottom edge stays exactly between two pixels, at every width and factor."""
-    if not keep_pivot:
+def parse_turns(text: str, frames: int | None = None) -> dict[int, float]:
+    """Lines of `frame angle`, in degrees counterclockwise."""
+    turns = {}
+    for frame, values in numbered_lines(text, frames).items():
+        try:
+            turns[frame], = map(float, values)
+            if not math.isfinite(turns[frame]):
+                raise ValueError
+        except ValueError:
+            raise ValueError(f"Frame {frame} needs one number: angle") from None
+    return turns
+
+
+def pivot_point(size: tuple[int, int], pivot: str) -> tuple[int, int]:
+    """The point that a game draws a frame by: the middle of its bottom edge or of the whole frame."""
+    return size[0] // 2, size[1] if pivot == "bottom" else size[1] // 2
+
+
+def scale_frame(image: Image.Image, factor: float, sharpen: int, threshold: int, pivot: str | None = None) -> Image.Image:
+    """The `pivot` stays exactly between two pixels, at every size and factor."""
+    if pivot is None:
         size = max(1, round(image.width * factor)), max(1, round(image.height * factor))
         return _averaged(image, size, (0, 0, *image.size), sharpen, threshold)
-    pivot = image.width // 2
-    half, height = math.ceil((image.width - pivot) * factor), math.ceil(image.height * factor)
-    middle, floor = math.ceil(half / factor), math.ceil(height / factor)
-    around = Image.new("RGBA", (2 * middle, floor))
-    around.paste(image, (middle - pivot, floor - image.height))
-    box = middle - half / factor, floor - height / factor, middle + half / factor, floor
-    return _averaged(around, (2 * half, height), box, sharpen, threshold)
+    x, y = pivot_point(image.size, pivot)
+    half, rise = math.ceil((image.width - x) * factor), math.ceil(max(y, image.height - y) * factor)
+    middle, above = math.ceil(half / factor), math.ceil(rise / factor)
+    sides = 1 if pivot == "bottom" else 2
+    around = Image.new("RGBA", (2 * middle, sides * above))
+    around.paste(image, (middle - x, above - y))
+    box = middle - half / factor, above - rise / factor, middle + half / factor, above + (sides - 1) * rise / factor
+    return _averaged(around, (2 * half, sides * rise), box, sharpen, threshold)
 
 
 def _averaged(image: Image.Image, size: tuple[int, int], box: tuple[float, float, float, float],
@@ -136,29 +162,33 @@ def _averaged(image: Image.Image, size: tuple[int, int], box: tuple[float, float
     return scaled.filter(ImageFilter.UnsharpMask(1, sharpen, 0)) if sharpen else scaled
 
 
-def room_for(size: tuple[int, int], figure: Image.Image, x: int, y: int) -> tuple[int, int]:
-    """How much wider on both sides, and how much higher, a frame has to be to hold a figure at x y.
+def room_for(size: tuple[int, int], figure: Image.Image, x: int, y: int, pivot: str = "bottom") -> tuple[int, int, int]:
+    """How much a frame has to grow on both sides, above and below to hold a figure at x y. The pivot stays in the middle.
 
-    The bottom edge is the floor: it cuts off what comes below."""
-    left, top, right, _ = figure.getchannel("A").getbbox() or (-x, -y, -x, -y)
-    return max(0, -x - left, x + right - size[0]), max(0, -y - top)
+    With the pivot at the bottom that edge is the floor: it cuts off what comes below."""
+    left, top, right, bottom = figure.getchannel("A").getbbox() or (-x, -y, -x, -y)
+    side, above = max(0, -x - left, x + right - size[0]), max(0, -y - top)
+    if pivot == "bottom":
+        return side, above, 0
+    above = max(above, y + bottom - size[1])
+    return side, above, above
 
 
-def shift_frame(image: Image.Image, x: int, y: int, side: int = 0, above: int = 0) -> Image.Image:
+def shift_frame(image: Image.Image, x: int, y: int, side: int = 0, above: int = 0, below: int = 0) -> Image.Image:
     image = image.convert("RGBA")
-    result = Image.new("RGBA", (image.width + 2 * side, image.height + above))
+    result = Image.new("RGBA", (image.width + 2 * side, image.height + above + below))
     result.paste(image, (side + x, above + y))
     return result
 
 
 def trim_reach(image: Image.Image, pivot: str) -> tuple[int, int]:
     """How far the figure goes sideways and up from the pivot, the middle of the bottom edge or of the frame."""
-    box = image.getchannel("A").getbbox()
+    box = image.convert("RGBA").getchannel("A").getbbox()
     if box is None:
         return 0, 0
     left, top, right, bottom = box
-    x, y = image.width // 2, image.height // 2
-    return max(x - left, right - x), image.height - top if pivot == "bottom" else max(y - top, bottom - y)
+    x, y = pivot_point(image.size, pivot)
+    return max(x - left, right - x), y - top if pivot == "bottom" else max(y - top, bottom - y)
 
 
 def trim_frame(image: Image.Image, pivot: str, reach: tuple[int, int]) -> Image.Image:
@@ -166,9 +196,20 @@ def trim_frame(image: Image.Image, pivot: str, reach: tuple[int, int]) -> Image.
     half, rise = reach
     if not half or not rise:
         raise ValueError("There are no visible pixels to trim to")
-    x = image.width // 2
-    y, below = (image.height, 0) if pivot == "bottom" else (image.height // 2, rise)
-    return image.crop((x - half, y - rise, x + half, y + below))
+    x, y = pivot_point(image.size, pivot)
+    return image.crop((x - half, y - rise, x + half, y + (0 if pivot == "bottom" else rise)))
+
+
+def turn_reach(image: Image.Image) -> int:
+    """How far the figure goes from the middle of its frame at any angle."""
+    return math.ceil(math.hypot(*trim_reach(image, "center")))
+
+
+def turn_frame(image: Image.Image, angle: float, reach: int) -> Image.Image:
+    """Turned counterclockwise around its middle, which stays between the same pixels."""
+    around = Image.new("RGBA", (2 * reach, 2 * reach))
+    around.paste(image, (reach - image.width // 2, reach - image.height // 2))
+    return around.rotate(angle, Image.Resampling.BICUBIC)
 
 
 def _visible(image: Image.Image) -> np.ndarray:
@@ -258,28 +299,29 @@ def turned_part(part: Image.Image, place: PartPlacement, factor: float, sharpen:
     return scale_frame(part.rotate(place.angle, Image.Resampling.BICUBIC, expand=True), factor, sharpen, 128)
 
 
-def part_corner(size: tuple[int, int], part: Image.Image, place: PartPlacement) -> tuple[int, int]:
-    """Places count from the middle of the bottom edge of the frame to the middle of the part.
+def part_corner(size: tuple[int, int], part: Image.Image, place: PartPlacement, pivot: str = "bottom") -> tuple[int, int]:
+    """Places count from the pivot of the frame to the middle of the part.
 
     Halves round the same way on every canvas, and for a chosen point also at every size of the part."""
+    x, y = pivot_point(size, pivot)
     if place.at:
-        return size[0] // 2 + round(place.x) - part.width // 2, size[1] - round(place.y) - part.height // 2
-    return size[0] // 2 + round(place.x - part.width / 2), size[1] + round(-place.y - part.height / 2)
+        return x + round(place.x) - part.width // 2, y - round(place.y) - part.height // 2
+    return x + round(place.x - part.width / 2), y + round(-place.y - part.height / 2)
 
 
 def overlay_part(
-    image: Image.Image, part: Image.Image, place: PartPlacement, side: int = 0, above: int = 0,
+    image: Image.Image, part: Image.Image, place: PartPlacement, room: tuple[int, int, int] = (0, 0, 0), pivot: str = "bottom",
 ) -> Image.Image:
-    image = shift_frame(image, 0, 0, side, above)
+    image = shift_frame(image, 0, 0, *room)
     layer = Image.new("RGBA", image.size)
-    layer.paste(part, part_corner(image.size, part, place))
+    layer.paste(part, part_corner(image.size, part, place, pivot))
     if place.behind:
         return Image.alpha_composite(layer, image)
     result = Image.alpha_composite(image, layer)
     if place.over:
         mask = Image.new("L", image.size)
         draw = ImageDraw.Draw(mask)
-        middle, floor = image.width // 2, image.height
+        middle, floor = pivot_point(image.size, pivot)
         for area in place.over:
             if len(area) == 3:
                 x, y, radius = middle + area[0], floor - area[1], area[2]

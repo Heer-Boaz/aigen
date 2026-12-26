@@ -10,7 +10,8 @@ from PIL import Image
 
 from aigen.frame_finishing import (
     PartPlacement, apply_palette, make_palette, overlay_part, palette_colors, parse_holds, parse_offsets,
-    parse_picks, parse_placements, room_for, scale_frame, trim_frame, trim_reach, turned_part,
+    parse_picks, parse_placements, parse_turns, room_for, scale_frame, trim_frame, trim_reach, turn_frame, turn_reach,
+    turned_part,
 )
 from aigen.progress import SILENT_STATUS
 from aigen.sprite_sheets import split_sprite_sheet
@@ -44,9 +45,24 @@ class FrameFinishingTests(unittest.TestCase):
         for width in (40, 41, 46, 53):
             image = Image.new("RGBA", (width, 20))
             image.paste((40, 80, 120, 255), (width // 2 - 9, 11, width // 2 + 9, 20))
-            small = scale_frame(image, 1 / 3, 0, 128, keep_pivot=True)
+            small = scale_frame(image, 1 / 3, 0, 128, pivot="bottom")
             middle = small.width // 2
             self.assertEqual(small.getbbox(), (middle - 3, small.height - 3, middle + 3, small.height))
+        for size in ((40, 21), (41, 30), (53, 44)):
+            image, (x, y) = Image.new("RGBA", size), (size[0] // 2, size[1] // 2)
+            image.paste((40, 80, 120, 255), (x - 9, y - 6, x + 9, y + 6))
+            small = scale_frame(image, 1 / 3, 0, 128, pivot="center")
+            x, y = small.width // 2, small.height // 2
+            self.assertEqual(small.getbbox(), (x - 3, y - 2, x + 3, y + 2))
+
+    def test_a_drawing_turns_around_its_middle(self):
+        arrow = Image.new("RGBA", (41, 20))
+        arrow.paste("red", (12, 8, 32, 12))
+        reach = turn_reach(arrow)
+        turned = {angle: turn_frame(arrow, angle, reach).getbbox() for angle in (0, 90, 180)}
+        self.assertEqual(turned, {0: (reach - 8, reach - 2, reach + 12, reach + 2),
+                                  90: (reach - 2, reach - 12, reach + 2, reach + 8),
+                                  180: (reach - 12, reach - 2, reach + 8, reach + 2)})
 
     def test_a_palette_serves_all_images_and_fits_the_machine(self):
         red, blue = (Image.new("RGBA", (4, 4), color) for color in ((201, 3, 9, 255), (4, 5, 250, 255)))
@@ -125,6 +141,7 @@ class FrameFinishingTests(unittest.TestCase):
 
     def test_frame_tables_name_the_line_that_is_wrong(self):
         self.assertEqual(parse_offsets("2 -3 4\n\n5 0 1"), {2: (-3, 4), 5: (0, 1)})
+        self.assertEqual(parse_turns("1-2 45\n3 -9.5"), {1: 45, 2: 45, 3: -9.5})
         self.assertEqual(parse_placements("1 1.5 20 -30 behind mirror")[1], PartPlacement(1.5, 20, -30, True, True))
         self.assertEqual(parse_placements("1 1 2 over 3 4 5 over 6 7 8 9")[1].over, ((3, 4, 5), (6, 7, 8, 9)))
         self.assertEqual(parse_placements("1 1 2 at 3 4 over 5 6 7")[1], PartPlacement(1, 2, 0, False, False, ((5, 6, 7),), (3, 4)))
@@ -132,6 +149,7 @@ class FrameFinishingTests(unittest.TestCase):
         self.assertEqual(parse_holds("3", 2), (3, 3))
         for parse, text, message in (
             (parse_offsets, "1 2", "Frame 1 needs"), (parse_offsets, "1 0 0\n1 1 1", "listed twice"),
+            (parse_offsets, "2-4 0 0", "there are 3 frames"), (parse_offsets, "3-1 0 0", "a range such as"), (parse_turns, "1 2 3", "one number"),
             (parse_offsets, "4 0 0", "there are 3 frames"), (parse_placements, "2 1", "Frame 2 needs"),
             (parse_placements, "2 1 2 3 4", "Frame 2 needs"),
             (parse_placements, "2 1 2 at 3", "Frame 2 needs"), (parse_placements, "2 1 2 at 3 4 at 5 6", "Frame 2 needs"), (parse_placements, "x 1 2", "frame number"),
@@ -139,7 +157,8 @@ class FrameFinishingTests(unittest.TestCase):
         ):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, message):
                 parse(text, 3)
-        self.assertEqual(room_for((4, 4), Image.new("RGBA", (4, 4), "red"), 1, -2), (1, 2))
+        self.assertEqual(room_for((4, 4), Image.new("RGBA", (4, 4), "red"), 1, -2), (1, 2, 0))
+        self.assertEqual(room_for((4, 4), Image.new("RGBA", (4, 4), "red"), 1, 2, "center"), (1, 2, 2))
 
     def test_trimming_keeps_the_pivot_in_the_middle(self):
         frame = Image.new("RGBA", (20, 10))

@@ -81,7 +81,7 @@ from aigen.workflow_graph import (
     ArtifactType,
     ExtractVideoFramesNode, ExportFramesNode,
     FramePostprocessNode,
-    AnimationNode, FramePixelTransform, CompareFramesNode, InspectFramesNode, PackSpriteSheetNode,
+    AnimationNode, FramePixelTransform, CompareFramesNode, CompareAnimationsNode, InspectFramesNode, PackSpriteSheetNode,
     ImageEditNode,
     CharacterEditNode,
     BindMaskNode, SamSegmentNode, CharacterRefineNode,
@@ -977,7 +977,7 @@ def _source_outputs(
     return None
 
 
-_PIXEL_ONLY_NODES = (FramePixelTransform, CompareFramesNode, InspectFramesNode, PackSpriteSheetNode)
+_PIXEL_ONLY_NODES = (FramePixelTransform, CompareFramesNode, CompareAnimationsNode, InspectFramesNode, PackSpriteSheetNode)
 
 
 def _node_signature(

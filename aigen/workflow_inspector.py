@@ -23,8 +23,8 @@ from aigen.workflow_graph import (
     AnimeGenI2VNode,
     FramePostprocessNode,
     ImagesToFramesNode, InspectSpriteSheetNode, SplitSpriteSheetNode, FitFramesNode,
-    PackSpriteSheetNode, InspectFramesNode, CompareFramesNode,
-    ScaleFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
+    PackSpriteSheetNode, InspectFramesNode, CompareFramesNode, CheckFootingNode, CompareAnimationsNode,
+    ScaleFramesNode, TurnFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
     ApplyPaletteNode, OverlayPartNode, TrimFramesNode, PickFramesNode, TimeFramesNode, ExportFramesNode,
     ImageEditNode,
     LoraSourceNode,
@@ -149,7 +149,7 @@ class WorkflowInspector(VerticalScroll):
         rows = {
             name: PropertyRow(node_id=node.id, field_name=name, label=_field_label(name),
                               value=getattr(node.config, name), annotation=type(node.config).model_fields[name].annotation,
-                              multiline=name in {"prompt", "negative_prompt", "offsets", "placements"}, visible=name in visible,
+                              multiline=name in {"prompt", "negative_prompt", "offsets", "placements", "turns", "names"}, visible=name in visible,
                               browse=name == "path", options=node_property_options(node, name),
                               placeholder=_field_placeholder(node, name))
             for name in fields
@@ -384,6 +384,8 @@ def _visible_config_fields(node: WorkflowNode) -> tuple[str, ...]:
             hidden.add("floor")
         if node.config.anchor != "base":
             hidden.add("base_rows")
+    if isinstance(node, ScaleFramesNode) and not node.config.keep_pivot:
+        hidden.add("pivot")
     if isinstance(node, CharacterEditNode) and node.config.backend == "flux2-klein":
         hidden.update(("structure_control", "max_sequence_length", "guidance_scale"))
     if (
@@ -416,9 +418,15 @@ def node_description(node: WorkflowNode) -> str:
     if isinstance(node, InspectFramesNode):
         return "Check visible bounds, disconnected areas, edges and alignment. Base rows measure the lowest visible band. Tile size only affects the report."
     if isinstance(node, ScaleFramesNode):
-        return "Scale every frame by one factor, averaging whole areas. Give each sheet the factor that makes its figures as large as on the others. Alpha from the threshold up becomes opaque, the rest transparent. Mirror swaps left and right. Keep pivot is for frames that are already aligned: the middle of their bottom edge stays exactly between two pixels, so that planted feet get the same pixels in every frame and sheet. Whole factors above 1 enlarge pixels."
+        return "Scale every frame by one factor, averaging whole areas. Give each sheet the factor that makes its figures as large as on the others. Alpha from the threshold up becomes opaque, the rest transparent. Mirror swaps left and right. Keep pivot is for frames that are already aligned: the middle of their bottom edge, or of the frame, stays exactly between two pixels, so that planted feet get the same pixels in every frame and sheet. Whole factors above 1 enlarge pixels."
+    if isinstance(node, TurnFramesNode):
+        return "Turn single frames around their middle. One line per frame: number angle, in degrees counterclockwise. All frames get one size that holds the figure at any angle. Turn at full size, before Scale frames. To turn one drawing in steps, repeat it first with Pick frames, such as 1 1 1 1."
+    if isinstance(node, CheckFootingNode):
+        return "Move the figure over a floor as the game does, Speed pixels per tick, and see whether the standing foot stays at its mark. Gold shows that foot. The report has how far it slides in each frame, and how many ticks each frame needs to let it stand still. Give the frames their ticks with Time frames, at the same FPS. Use it after scaling, with the feet at the bottom edge. Base rows are the rows of a foot that touch the floor. A negative speed goes to the left."
+    if isinstance(node, CompareAnimationsNode):
+        return "See all connected animations below each other, on one floor and around their pivot. The report compares their main colors with those of the first animation: around 2 is hard to see, 10 is a different shade. Names has a line per animation: its name, and the number of its first frame if that is not 1. Animations come in connection order."
     if isinstance(node, NudgeFramesNode):
-        return "Move single frames. One line per frame: number x y, in pixels to the right and down. Frames count from 1. Unlisted frames stay. When a figure sticks out, all frames grow at the sides and the top. The bottom edge is the floor and cuts off what comes below."
+        return "Move single frames. One line per frame: number x y, in pixels to the right and down. Frames count from 1. Unlisted frames stay. When a figure sticks out, all frames grow around the pivot. With the pivot at the bottom that edge is the floor and cuts off what comes below."
     if isinstance(node, MatchFrameColorsNode):
         return "Bring the colors to those of the reference, channel by channel. The change is measured on one frame and is the same for all, so measure a frame that shows about the same as the reference. A measured picture replaces that frame, for the same change on several sheets."
     if isinstance(node, MakePaletteNode):
@@ -426,7 +434,7 @@ def node_description(node: WorkflowNode) -> str:
     if isinstance(node, ApplyPaletteNode):
         return "Write indexed PNG frames with the nearest colors of the palette picture (1–255 colors). Index 0 is transparent."
     if isinstance(node, OverlayPartNode):
-        return "Put a transparent part on single frames. One line per frame: number x y [angle] [behind] [mirror] [at x y] [over x y radius]. The middle of the part comes x pixels right of the middle of the bottom edge and y above it. It turns counterclockwise at full size and is then scaled. At takes another point of the part instead of its middle, such as the grip of a sword: pixels from the top left of the part's own picture. Over keeps a circle of the figure in front, such as a fist, or with four numbers a box: left top right bottom. When a part sticks out, all frames grow at the sides and the top. The bottom edge is the floor and cuts off what comes below."
+        return "Put a transparent part on single frames. One line per frame: number x y [angle] [behind] [mirror] [at x y] [over x y radius]. The middle of the part comes x pixels right of the pivot and y above it, the middle of the bottom edge or of the frame. It turns counterclockwise at full size and is then scaled. At takes another point of the part instead of its middle, such as the grip of a sword: pixels from the top left of the part's own picture. Over keeps a circle of the figure in front, such as a fist, or with four numbers a box: left top right bottom. When a part sticks out, all frames grow around the pivot. With the pivot at the bottom that edge is the floor and cuts off what comes below."
     if isinstance(node, TrimFramesNode):
         return "Cut each frame close to its figure. The middle of the bottom edge, or of the frame, stays in the middle, so a game can draw every frame at the same place. Frames get different sizes, or one size with Together."
     if isinstance(node, PickFramesNode):

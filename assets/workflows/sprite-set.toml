@@ -1,0 +1,28 @@
+# A coin for a game, as docs/animation.md explains under "A figure with all its animations in one file".
+#     .venv/bin/aigen workflow run --input assets/workflows/sprite-set.toml --save overview=coin.png --save spin=coin.apng
+
+output = "../../runs/coin"
+filename = "coin_{animation}_{number}@pivot={pivot}"
+size = 2
+sharpen = 0
+
+# It stands on the floor and spins. The drawings stand a little beside their place, and get in line.
+[animations.spin]
+sheet = "animation-coin.png"
+columns = 4
+rows = 3
+scale = 1
+holds = "8 4 4 4 4 4 8 4 4 4 4 4"
+
+# One drawing that turns in the air.
+[animations.toss]
+sheet = "animation-coin.png"
+areas = "0 0 32 32"
+frames = "1 1 1 1"
+turns = """
+2 -45
+3 -90
+4 -135
+"""
+scale = 1
+anchor = "middle"

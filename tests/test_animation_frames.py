@@ -1,3 +1,4 @@
+from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -5,10 +6,12 @@ import unittest
 from PIL import Image
 
 from aigen.animation_frames import fit_frames
+from aigen.animation_reports import check_footing, compare_animations
 from aigen.frame_reports import compare_frames, inspect_frames, inspect_sprite_sheet
+from aigen.media_timing import FrameTimeline
 from aigen.sprite_sheets import pack_sprite_sheet, split_sprite_sheet
 from aigen.workflow_graph import (
-    CompareFramesConfig, FitFramesConfig, InspectFramesConfig, InspectSpriteSheetConfig,
+    CheckFootingConfig, CompareAnimationsConfig, CompareFramesConfig, FitFramesConfig, InspectFramesConfig, InspectSpriteSheetConfig,
     PackSpriteSheetConfig, SplitSpriteSheetConfig,
 )
 
@@ -237,3 +240,34 @@ class AnimationFrameTests(unittest.TestCase):
         Image.new("RGB", (6, 5)).save(paths[1])
         with self.assertRaisesRegex(ValueError, "sizes differ"):
             compare_frames(paths, None, CompareFramesConfig())
+
+    def test_footing_finds_the_ticks_that_keep_the_standing_foot_in_place(self):
+        frames = []
+        for step in range(4):
+            frame = Image.new("RGBA", (80, 60))
+            # One foot stands and goes back 6 pixels a frame, the other swings ahead above the floor.
+            frame.paste("red", (44 - 6 * step, 50, 54 - 6 * step, 60))
+            frame.paste("white", (50 - 6 * step, 54, 54 - 6 * step, 60))
+            frame.paste("red", (20 + 9 * step, 40, 30 + 9 * step, 50))
+            frames.append(frame)
+        paths = self.save(*frames)
+        timeline = FrameTimeline(time_base=Fraction(1, 60), pts=(0, 3, 6, 8), durations=(3, 3, 2, 5))
+        _, report = check_footing(paths, timeline, CheckFootingConfig(speed=3))
+        # From the last frame to the first the other foot takes over, and this one is gone.
+        self.assertEqual([frame["slide"] for frame in report["frames"]], [3, 3, 0, None])
+        self.assertEqual((report["holds_that_fit"], report["slide"]), ([2, 2, 2, 5], 6))
+        self.assertEqual(report["frames"][0]["foot"], (4, 14))
+        _, backwards = check_footing(paths, timeline, CheckFootingConfig(speed=-3))
+        self.assertEqual({frame["slide"] for frame in backwards["frames"][:3]}, {None})
+
+    def test_animations_are_compared_with_the_colors_of_the_first(self):
+        paths = self.save(*(Image.new("RGBA", size, color) for size, color in (
+            ((8, 9), "red"), ((6, 12), "red"), ((8, 8), (225, 0, 0)), ((8, 8), "blue"))))
+        config = CompareAnimationsConfig(names="idle\nkick 3\nspark", colors=4, width=40)
+        image, report = compare_animations([paths[:2], paths[2:3], paths[3:]], config)
+        idle, kick, spark = report["animations"]
+        self.assertEqual((idle["size"], idle["color_difference"]), ((8, 12), 0))
+        self.assertEqual((kick["color_difference"], spark["color_difference"]), (11.3, 176.3))
+        self.assertGreaterEqual(image.width, 40)
+        with self.assertRaisesRegex(ValueError, "3 names for 1"):
+            compare_animations([paths[:1]], config)

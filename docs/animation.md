@@ -173,6 +173,24 @@ on the full canvas, independent of tolerance. Hidden RGB under zero alpha
 does not affect it. The `peak_pair` entry identifies the transition with
 the largest MAE. A large value can be intentional during a fast action.
 
+**Compare animations** shows several sequences below each other, on one floor
+and around their pivot. A head that is larger on one sheet, or a pose that
+stands beside its place, then catches the eye. The two rows of color chips are
+the main colors of the first animation and what they are here. `color` is how
+far they are apart on average: around 2 is hard to see, 10 is a different
+shade. `names` has a line per animation, with the number of its first frame
+when that is not 1: `kick 3`.
+
+**Check footing** moves a figure over a floor, `speed` pixels per tick, the way
+the game does. The marks on the floor are 10 pixels apart. Gold is under the
+foot that carries the figure, and that foot should stay at its mark. `slides`
+is how far it goes over the floor in that frame. `Holds that fit` are the ticks
+per frame that keep it in place at this speed, ready for **Time frames**. A
+walk that looks like skating has other holds. The foot is found again in the
+next frame by its pixels, at most its own length away. When the figure has no
+foot on the floor, or draws it quite differently, the frame says so and keeps
+its ticks. Look at the picture before you take over the numbers.
+
 Open **Results → Details** for the measurements. The node's `result.json`
 contains them under `details.measured_outputs.image.report`. Frames are
 numbered from 1. Coordinates start at 0 and the right and bottom bounds
@@ -181,17 +199,21 @@ are exclusive. Changing `tile_size` only changes the report layout.
 ## Finish animation frames for a game
 
 These nodes take a frame sequence, for instance from **Split sprite sheet** or
-**Images to frames**, and keep its timing.
+**Images to frames**, and keep its timing. In a table, `1-4` in front of a line
+is for frames 1 to 4. `pivot` is the point that the game draws a frame by: the
+middle of the `bottom` edge for what stands on a floor, the `center` for what
+flies or glows. It stays in the middle while frames grow and shrink.
 
 | Node | Controls |
 | --- | --- |
 | Scale frames (`scale-frames`) | One `factor` for all frames, averaged over whole areas. `sharpen` is a percentage, 0 for none. Alpha from `threshold` up becomes opaque, the rest transparent. `mirror` swaps left and right. A whole factor above 1 with `sharpen` 0 enlarges pixels. `keep_pivot` is for frames that are already aligned, see below. |
+| Turn frames (`turn-frames`) | `turns`: a line `number angle` per frame, in degrees counterclockwise around the middle of the frame. Repeat a drawing with **Pick frames**, such as `1 1 1 1`, to turn it in steps. Do it at full size, before **Scale frames**. |
 | Nudge frames (`nudge-frames`) | `offsets`: a line `number x y` per frame, in pixels to the right and down. Frames grow as with **Overlay part**. |
 | Match frame colors (`match-frame-colors`) | Brings each channel to the distribution of the `reference` image, by `strength`. Measured on the frame `measure` and the same for all. Connect a picture to `measured` to use that instead, for the same change on several sheets. |
-| Overlay part (`overlay-part`) | Puts the image `part` on frames. `placements`: a line `number x y [angle] [behind] [mirror] [at x y] [over x y radius]` per frame. The middle of the part comes `x` right of the middle of the bottom edge and `y` above it. It turns counterclockwise at full size, then `factor` and `sharpen` apply. `at` takes another point of the part than its middle, such as the grip of a staff, in pixels from the top left of its own picture. The part turns around that point, which stays on the same place between the pixels at every angle. `over` keeps a circle of the figure in front of the part, such as a fist; four numbers are a box, `left top right bottom`. When a part sticks out, all frames grow equally at the sides and the top; the bottom edge is the floor and cuts off what comes below. |
-| Trim frames (`trim-frames`) | Cuts each frame close to its figure, with the `pivot` still in the middle. With `together` all frames get one size. |
+| Overlay part (`overlay-part`) | Puts the image `part` on frames. `placements`: a line `number x y [angle] [behind] [mirror] [at x y] [over x y radius]` per frame. The middle of the part comes `x` right of the pivot and `y` above it. It turns counterclockwise at full size, then `factor` and `sharpen` apply. `at` takes another point of the part than its middle, such as the grip of a staff, in pixels from the top left of its own picture. The part turns around that point, which stays on the same place between the pixels at every angle. `over` keeps a circle of the figure in front of the part, such as a fist; four numbers are a box, `left top right bottom`. When a part sticks out, all frames grow equally around the pivot. With the pivot at the bottom that edge is the floor and cuts off what comes below. |
+| Trim frames (`trim-frames`) | Cuts each frame close to its figure, with the `pivot` still in the middle. With `together` all frames get one size. Indexed frames stay indexed. |
 | Make palette (`make-palette`) | One palette of at most `colors` for all connected frames and images. `bits` is what the machine has per channel. The output is a picture of the colors. |
-| Apply palette (`apply-palette`) | Writes indexed PNG frames with the colors of the `palette` picture. Index 0 is transparent. Put it after **Trim frames**, right before the export: the other nodes make full color frames again. |
+| Apply palette (`apply-palette`) | Writes indexed PNG frames with the colors of the `palette` picture. Index 0 is transparent. Put it near the end: after it, only trimming, picking and timing leave the frames indexed. |
 | Pick frames (`pick-frames`) | `frames`: the chosen frames in their order, such as `1-4 8 1` or `4-1`. They keep the time that they stay. |
 | Time frames (`time-frames`) | `holds`: the ticks that each frame stays at `fps`, one number or one per frame. `repeat` plays the sequence more often. |
 | Export frames (`export-frames`) | Writes a file per frame. `{number}` counts from `first` and may come more than once in `filename`. The directory is relative to the workflow file. Existing files are protected, unless `replace` is on. `max_width` and `max_height` refuse frames that do not fit their place in video memory; 0 is no limit. |
@@ -200,11 +222,14 @@ These nodes take a frame sequence, for instance from **Split sprite sheet** or
 instance from **Pick frames**. Frame numbers count from 1. The heads on two sheets are seldom equally large:
 give each sheet its own **Scale frames** factor, and compare a frame of both.
 Align frames before scaling: with **Fit frames**, width and height 0 keep the size.
-Then `keep_pivot` in **Scale frames** keeps the middle of the bottom edge exactly between two pixels, so that
+Then `keep_pivot` in **Scale frames** keeps the pivot exactly between two pixels, so that
 planted feet get the same pixels in every frame and on every sheet. Aligned after scaling, they slide by a pixel.
 
-`assets/workflows/` holds examples. They read art from a checkout of
-`gamecart-2023` beside this one.
+`assets/workflows/` holds examples.
+
+- `sprite-set.toml`: the coin as an animation and as a single picture that turns, see below. It needs nothing else.
+
+These read art from a checkout of `gamecart-2023` beside this one.
 
 - `sprite-sheets-to-game.json`: two sheets to trimmed, indexed frames with one palette.
 - `sprite-animation-check.json`: the animation as an enlarged video, with an inspection and a comparison sheet.
@@ -215,6 +240,7 @@ planted feet get the same pixels in every frame and on every sheet. Aligned afte
 A game figure comes from many sheets. They have to agree on size, colors,
 place and palette. Write what is true of the figure in a TOML file and run
 that as a workflow. A new figure or another game takes a new file, no code.
+Effects, objects and signs work the same way: anything with one palette.
 
 ```toml
 output = "../res/img/hero"                  # directories count from this file
@@ -245,6 +271,26 @@ offsets = """
 3 2.5 -12
 """
 
+[animations.walk]
+sheet = "hero_walk.png"
+columns = 4
+rows = 2
+scale = 0.27
+speed = 2.5                                 # pixels per tick in the game
+holds = "3 2 2 3 3 2 2 3"
+
+[animations.axe]                            # no floor: one drawing in four steps
+sheet = "things.png"
+areas = "12 8 140 96"
+frames = "1 1 1 1"
+turns = """
+2 -90
+3 180
+4 90
+"""
+scale = 0.2
+anchor = "middle"
+
 [variants.bareheaded_idle]
 of = "idle"
 without = ["hat"]
@@ -253,8 +299,15 @@ without = ["hat"]
 ```bash
 .venv/bin/aigen workflow run --input hero.toml                          # writes all pictures
 .venv/bin/aigen workflow run --input hero.toml --save idle=/tmp/idle.png  # shows one animation
+.venv/bin/aigen workflow run --input hero.toml --save walk=/tmp/walk.apng  # plays it as long as the game does
+.venv/bin/aigen workflow run --input hero.toml --save overview=/tmp/all.png --save overview=/tmp/all.json
+.venv/bin/aigen workflow run --input hero.toml --save walk-footing=/tmp/floor.png
 .venv/bin/aigen workflow new --from hero.toml --output hero.json        # a workflow for the editor
 ```
+
+`overview` is **Compare animations** for the whole file. What has no floor
+comes in `overview-middle` when the file has both. An animation with a `speed`
+gets **Check footing** under its name with `-footing`.
 
 All places are in pixels of the figure: `scale` brings each sheet to those,
 so that its head is as large as on the other sheets. `size` makes the whole
@@ -263,24 +316,28 @@ each picture that needs one, with the number that is in its file name.
 
 | For the figure | |
 | --- | --- |
-| `output`, `filename` | Where the pictures go. `{animation}` and `{number}` may come more than once in the name. |
+| `output`, `filename` | Where the pictures go. `{animation}`, `{number}` and `{pivot}` (`bottom` or `center`) may come more than once in the name. |
 | `size` | Of the finished pictures, 1 for the pixels of the tables. |
 | `max_width`, `max_height` | A larger picture stops the export. |
 | `colors`, `bits`, `sharpen` | One palette for all pictures, as in **Make palette**, and the sharpening of **Scale frames**. |
 | `foot_rows` | How many rows of the drawing count as the feet. |
+| `fps` | Ticks per second of the game, 60 by default. |
 | `[reference]` | `image` and `area`: a picture in the right colors. Every sheet comes `strength` closer to it. |
 | `[parts.NAME]` | `image`, `area` (a box or an outline), `threshold` and `min_area` cut it out. `scale` brings it to the pixels of the figure. `origin` is the point on its picture that `at` counts from. Parts come over each other in the order of the file. |
 
 | For an animation | |
 | --- | --- |
 | `sheet`, `columns`, `rows`, `threshold`, `min_area` | How **Split sprite sheet** cuts the poses. |
+| `areas` | Instead of columns and rows, for drawings that are not in a grid: a line per picture, a box or an outline. |
 | `frames`, `first` | Which cells to use, such as `2-4`, and the number of the first picture. |
+| `turns` | Lines `number angle`: turns the drawing counterclockwise around the middle of its cell or area. |
+| `holds`, `speed` | The ticks that each picture stays, one number or one per picture, to play it. `speed` is how many finished pixels the game moves it per tick, to the right. |
 | `scale`, `mirror` | How large the figure is drawn here, and whether it looks the other way. |
-| `anchor` | What stays in the middle: the `feet`, in the air the middle of the `cell`, or for a fall the middle of the `body`. |
-| `offsets` | Lines `number x y`: moves the figure to the right and down, to keep a head on its way when a foot goes out. Leave feet that stand still at zero, or they slide. |
+| `anchor` | What stays in the middle: the `feet`, in the air the middle of the `cell`, or for a fall the middle of the `body`. `middle` is for what has no floor: the middle of its cell or area, in both directions. |
+| `offsets` | Lines `number x y`, or `1-4 x y` for several pictures: moves the figure to the right and down, to keep a head on its way when a foot goes out. Leave feet that stand still at zero, or they slide. |
 | `pivots` | Lines `number x y` in finished pixels: the pivot comes so far right of the feet. For a wide pose that would not fit; the game adds it back. |
 | `like`, `measure` | For a sheet in quite different colors: picture `measure` should look like the first one of that animation. |
-| `parts.NAME` | Lines `number x y [angle] [behind] [mirror] [at x y] [over ...]` as in **Overlay part**, from the middle of the feet and the lowest pixel. `offsets` do not change them. |
+| `parts.NAME` | Lines `number x y [angle] [behind] [mirror] [at x y] [over ...]` as in **Overlay part**, from the middle of the feet and the lowest pixel, or from the `middle`. `offsets` do not change them. |
 
 `[variants.NAME]` takes the pictures of an animation again: `of`, `frames`, and `without` some parts.
 

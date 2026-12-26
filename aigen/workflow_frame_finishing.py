@@ -12,7 +12,8 @@ from PIL import Image, ImageOps
 from aigen.artifact_actions import export_artifact
 from aigen.frame_finishing import (
     apply_palette, make_palette, match_frame_colors, overlay_part, palette_colors, parse_holds, parse_offsets,
-    parse_picks, parse_placements, part_corner, room_for, scale_frame, shift_frame, trim_frame, trim_reach, turned_part,
+    parse_picks, parse_placements, parse_turns, part_corner, room_for, scale_frame, shift_frame, trim_frame, trim_reach,
+    turn_frame, turn_reach, turned_part,
 )
 from aigen.image_io import frame_size, open_image
 from aigen.media_timing import FrameTimeline
@@ -21,12 +22,13 @@ from aigen.workflow_artifacts import ImageArtifact, ImageSequenceArtifact, Workf
 from aigen.workflow_cache import GeneratedNodeOutput
 from aigen.workflow_graph import (
     ApplyPaletteNode, ArtifactType, ExportFramesConfig, MakePaletteNode, MatchFrameColorsNode,
-    NudgeFramesNode, OverlayPartNode, PickFramesNode, ScaleFramesNode, SplitSpriteSheetNode, TimeFramesNode, TrimFramesNode, WorkflowNode,
+    NudgeFramesNode, OverlayPartNode, PickFramesNode, ScaleFramesNode, SplitSpriteSheetNode, TimeFramesNode, TrimFramesNode,
+    TurnFramesNode, WorkflowNode,
 )
 
 
 FRAME_FINISHING_NODES = (
-    ScaleFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
+    ScaleFramesNode, TurnFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
     ApplyPaletteNode, OverlayPartNode, TrimFramesNode, PickFramesNode, TimeFramesNode,
 )
 
@@ -76,6 +78,8 @@ def export_frames(config: CompiledFrameExport, images: ImageSequenceArtifact) ->
 def check_frame_table(node: WorkflowNode) -> None:
     if isinstance(node, NudgeFramesNode):
         parse_offsets(node.config.offsets)
+    elif isinstance(node, TurnFramesNode):
+        parse_turns(node.config.turns)
     elif isinstance(node, OverlayPartNode):
         parse_placements(node.config.placements)
     elif isinstance(node, PickFramesNode):
@@ -93,18 +97,23 @@ def _arranged(images: ImageSequenceArtifact, numbers: Sequence[int], tick: Fract
     return {"images": GeneratedNodeOutput(ArtifactType.IMAGE_SEQUENCE, paths, timeline=timeline)}
 
 
-def _room(figures: Iterable[tuple[tuple[int, int], Image.Image, tuple[int, int]]]) -> tuple[int, int]:
+def _room(figures: Iterable[tuple[tuple[int, int], Image.Image, tuple[int, int]]], pivot: str) -> tuple[int, int, int]:
     """Every frame grows as much as the one that needs it most."""
-    side = above = 0
+    side = above = below = 0
     for size, figure, corner in figures:
-        wider, higher = room_for(size, figure, *corner)
-        side, above = max(side, wider), max(above, higher)
-    return side, above
+        wider, higher, lower = room_for(size, figure, *corner, pivot)
+        side, above, below = max(side, wider), max(above, higher), max(below, lower)
+    return side, above, below
 
 
 def _load(path: str) -> Image.Image:
     with open_image(Path(path)) as image:
         return image.convert("RGBA")
+
+
+def _load_as_is(path: str) -> Image.Image:
+    with open_image(Path(path)) as image:
+        return image.copy() if image.mode == "P" else image.convert("RGBA")
 
 
 def finish_frames(
@@ -133,11 +142,16 @@ def finish_frames(
     if isinstance(node, ScaleFramesNode):
         config = node.config
         finish = lambda number, frame: scale_frame(ImageOps.mirror(frame) if config.mirror else frame,
-                                                   config.factor, config.sharpen, config.threshold, config.keep_pivot)
+                                                   config.factor, config.sharpen, config.threshold,
+                                                   config.pivot if config.keep_pivot else None)
+    elif isinstance(node, TurnFramesNode):
+        turns = parse_turns(node.config.turns, count)
+        reach = max(turn_reach(_load(path)) for path in images.paths)
+        finish = lambda number, frame: turn_frame(frame, turns.get(number, 0), reach)
     elif isinstance(node, NudgeFramesNode):
         offsets = parse_offsets(node.config.offsets, count)
         shifted = ((_load(images.paths[number - 1]), offset) for number, offset in offsets.items())
-        room = _room((frame.size, frame, offset) for frame, offset in shifted)
+        room = _room(((frame.size, frame, offset) for frame, offset in shifted), node.config.pivot)
         finish = lambda number, frame: shift_frame(frame, *offsets.get(number, (0, 0)), *room)
     elif isinstance(node, TrimFramesNode):
         pivot = node.config.pivot
@@ -170,19 +184,22 @@ def finish_frames(
                 rotations[transform] = turned_part(part, place, node.config.factor, node.config.sharpen)
             parts[number] = rotations[transform]
         sizes = ((number, frame_size(images.paths[number - 1])) for number in placements)
-        room = _room((size, parts[n], part_corner(size, parts[n], placements[n])) for n, size in sizes)
+        pivot = node.config.pivot
+        room = _room(((size, parts[n], part_corner(size, parts[n], placements[n], pivot)) for n, size in sizes), pivot)
         finish = lambda number, frame: (
-            overlay_part(frame, parts[number], placements[number], *room)
+            overlay_part(frame, parts[number], placements[number], room, pivot)
             if number in placements else shift_frame(frame, 0, 0, *room)
         )
     else:
         raise TypeError(f"not a frame finishing node: {node.kind}")
 
     outputs = []
+    # Only cutting leaves indexed frames as they are.
+    load = _load_as_is if isinstance(node, TrimFramesNode) else _load
     for number, path in enumerate(images.paths, 1):
         output = staging / f"frame-{number}.png"
         try:
-            finish(number, _load(path)).save(output)
+            finish(number, load(path)).save(output)
         except ValueError as error:
             raise ValueError(f"Frame {number}: {error}") from error
         outputs.append(output)

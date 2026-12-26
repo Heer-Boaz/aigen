@@ -14,7 +14,7 @@ from aigen.workflow_document_io import load_workflow_document
 
 FIGURE = """
 output = "game"
-filename = "hero_{animation}_{number}@{animation}"
+filename = "hero_{animation}_{number}@{pivot}"
 size = 0.5
 bits = 5
 max_width = 40
@@ -49,6 +49,15 @@ frames = "2-3"
 first = 5
 like = "walk"
 parts.hat = "6 0 12 at 0 0"
+
+[animations.spark]
+sheet = "hit.png"
+areas = "0 0 24 24"
+scale = 0.5
+frames = "1 1"
+turns = "2 90"
+anchor = "middle"
+offsets = "1-2 3 1"
 
 [variants.bare_walk]
 of = "walk"
@@ -90,18 +99,22 @@ class SpriteSetTests(unittest.TestCase):
         code, errors = self.run_workflow("run", "--input", self.path, "--runs-root", self.root / "runs")
         self.assertEqual(code, 0, errors)
         self.assertEqual(sorted(path.name for path in (self.root / "game").iterdir()), [
-            f"hero_{name}.png" for name in ("bare_walk_1@bare_walk", "hit_5@hit", "hit_6@hit", "walk_1@walk", "walk_2@walk")])
+            f"hero_{name}.png" for name in (
+                "bare_walk_1@bottom", "hit_5@bottom", "hit_6@bottom", "spark_1@center", "spark_2@center", "walk_1@bottom", "walk_2@bottom")])
         red, lime = (255, 0, 0, 255), (0, 255, 0, 255)
-        walk, moved, bare = (self.picture(name) for name in ("hero_walk_1@walk", "hero_walk_2@walk", "hero_bare_walk_1@bare_walk"))
+        walk, moved, bare = (self.picture(name) for name in ("hero_walk_1@bottom", "hero_walk_2@bottom", "hero_bare_walk_1@bottom"))
         # The hat of two game pixels is in the middle, six above the floor.
         self.assertEqual((walk.size, walk.getpixel((3, 1)), walk.getpixel((4, 2)), walk.getpixel((2, 2)), walk.getpixel((4, 4))),
                          ((8, 8), lime, lime, red, red))
         # Two to the right, and that hat is behind it.
         self.assertEqual((moved.size, moved.getbbox(), moved.getpixel((6, 2))), ((12, 8), (4, 0, 12, 8), red))
         self.assertEqual(bare.tobytes(), moved.tobytes())
-        first, second = self.picture("hero_hit_5@hit"), self.picture("hero_hit_6@hit")
+        first, second = self.picture("hero_hit_5@bottom"), self.picture("hero_hit_6@bottom")
         self.assertEqual((first.size, first.getcolors()), ((8, 8), [(64, red)]))
         self.assertEqual(second.getpixel((3, 1)), lime)
+        # On the sheet it lies 3 left and 1 below the middle of its area, and that is what it turns around.
+        sparks = [self.picture(f"hero_spark_{number}@center") for number in (1, 2)]
+        self.assertEqual([(spark.size, spark.getbbox()) for spark in sparks], [((6, 6), (2, 2, 6, 6)), ((8, 6), (4, 2, 8, 6))])
 
         self.assertEqual(self.run_workflow("new", "--from", self.path, "--output", self.root / "hero.json")[0], 0)
         self.assertIn("walk-export", [node.id for node in load_workflow_document(self.root / "hero.json").nodes])
