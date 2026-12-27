@@ -19,6 +19,7 @@ from aigen.image_io import frame_size, open_image
 from aigen.media_timing import FrameTimeline
 from aigen.sprite_sheets import parse_areas
 from aigen.workflow_artifacts import ImageSequenceArtifact, WorkflowArtifact, image_paths, one_artifact
+from aigen.workflow_batch import export_directory
 from aigen.workflow_cache import GeneratedNodeOutput
 from aigen.workflow_graph import (
     ApplyPaletteNode, ArtifactType, ExportFramesConfig, MakePaletteNode, MatchFrameColorsNode,
@@ -44,12 +45,11 @@ class CompiledFrameExport:
 
 
 def plan_frame_export(config: ExportFramesConfig, base: Path) -> CompiledFrameExport:
-    if not config.path.strip():
-        raise ValueError("Export frames needs an output directory")
+    directory = export_directory(config.path, base, "Export frames")
     if "{number}" not in config.filename or "/" in config.filename or "\\" in config.filename:
         raise ValueError(f"Export filename needs {{number}} and no directory: {config.filename!r}")
     return CompiledFrameExport(
-        (base / Path(config.path).expanduser()).resolve(), config.filename, config.first, config.replace,
+        directory, config.filename, config.first, config.replace,
         config.max_width, config.max_height,
     )
 

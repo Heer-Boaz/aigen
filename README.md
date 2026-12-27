@@ -341,7 +341,8 @@ See [the workflow guide](docs/workflows.md) for the complete sequence.
 coin. Replace the sheet to inspect, cut, align, scale and repack your own frames.
 Open **Results** on **Align and scale** to play or step through the animation.
 On **Check loop seam**, choose **Play A/B** to see the last and first frames
-side by side. The [animation guide](docs/animation.md) covers timed APNG export,
+side by side. [Export a GIF at two speeds](assets/workflows/animation-gif.json)
+plays both versions together. The [animation guide](docs/animation.md) covers timed GIF and APNG export,
 comparison, palettes, loose parts and running the same graphs from Python.
 These operations run locally on the CPU.
 

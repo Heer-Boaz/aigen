@@ -1,4 +1,4 @@
-"""Publish timed frames as an original archive or a transparent animated PNG."""
+"""Publish timed frames as an original archive, animated GIF or transparent animated PNG."""
 from __future__ import annotations
 
 import json
@@ -10,6 +10,7 @@ import av
 import numpy as np
 
 from aigen.artifact_actions import atomic_export
+from aigen.gif_export import export_gif
 from aigen.image_io import open_image
 from aigen.manifest_io import copy_sha256
 from aigen.workflow_artifacts import ImageSequenceArtifact
@@ -18,8 +19,10 @@ from aigen.workflow_artifacts import ImageSequenceArtifact
 def export_frame_sequence(artifact: ImageSequenceArtifact, destination: Path, *, replace: bool = False) -> Path:
     destination = destination.expanduser().resolve()
     suffix = destination.suffix.lower()
+    if suffix == ".gif":
+        return export_gif((artifact,), destination, replace=replace)
     if suffix not in (".zip", ".apng"):
-        raise ValueError("Use .zip for original frames or .apng for a silent animation")
+        raise ValueError("Use .zip for original frames or .apng or .gif for a silent animation")
     if artifact.frame_sha256s is None:
         raise ValueError("frame sequence has no recorded checksums")
     with atomic_export(destination, replace=replace) as temporary:

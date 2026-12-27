@@ -1,0 +1,20 @@
+{
+  "workflow_id": "example-animation-gif",
+  "name": "Export a GIF at two speeds",
+  "nodes": [
+    {"id": "sheet", "kind": "image-source", "title": "Sprite sheet", "layout": {"x": 2, "y": 14}, "config": {"path": "assets/workflows/animation-coin.png"}},
+    {"id": "split", "kind": "split-sprite-sheet", "title": "Twelve poses", "layout": {"x": 44, "y": 14}, "config": {"columns": 4, "rows": 3}},
+    {"id": "fit", "kind": "fit-frames", "title": "Align and scale", "layout": {"x": 86, "y": 14}, "config": {"width": 96, "height": 96, "anchor": "bottom", "padding": 9}},
+    {"id": "normal", "kind": "time-frames", "title": "One turn per second", "layout": {"x": 128, "y": 2}, "config": {"fps": 60, "holds": "5"}},
+    {"id": "fast", "kind": "time-frames", "title": "Two turns per second", "layout": {"x": 128, "y": 26}, "config": {"fps": 24, "holds": "1", "repeat": 2}},
+    {"id": "gif", "kind": "export-gif", "title": "Watch both speeds", "layout": {"x": 170, "y": 14}, "config": {"path": "../../runs/animation-gif", "filename": "coin.gif", "scale": 2, "replace": true}}
+  ],
+  "connections": [
+    {"id": "sheet-split", "source": {"node_id": "sheet", "port": "image"}, "target": {"node_id": "split", "port": "image"}},
+    {"id": "split-fit", "source": {"node_id": "split", "port": "images"}, "target": {"node_id": "fit", "port": "images"}},
+    {"id": "fit-normal", "source": {"node_id": "fit", "port": "images"}, "target": {"node_id": "normal", "port": "images"}},
+    {"id": "fit-fast", "source": {"node_id": "fit", "port": "images"}, "target": {"node_id": "fast", "port": "images"}},
+    {"id": "normal-gif", "source": {"node_id": "normal", "port": "images"}, "target": {"node_id": "gif", "port": "images"}, "order": 0},
+    {"id": "fast-gif", "source": {"node_id": "fast", "port": "images"}, "target": {"node_id": "gif", "port": "images"}, "order": 1}
+  ]
+}

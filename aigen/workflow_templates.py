@@ -43,7 +43,7 @@ from aigen.workflow_graph import (
     ImagesToFramesNode, InspectSpriteSheetNode, SplitSpriteSheetNode, FitFramesNode,
     PackSpriteSheetNode, InspectFramesNode, CompareFramesNode, CheckFootingNode, CompareAnimationsNode, ComparisonGridNode,
     CutOutFramesNode, ScaleFramesNode, TurnFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
-    ApplyPaletteNode, OverlayPartNode, TrimFramesNode, PickFramesNode, TimeFramesNode, ExportFramesNode,
+    ApplyPaletteNode, OverlayPartNode, TrimFramesNode, PickFramesNode, TimeFramesNode, ExportFramesNode, ExportGifNode,
     FramePostprocessNode,
     IllustrationUpscaleConfig,
     ImageEditConfig,
@@ -188,6 +188,8 @@ def create_workflow_node(
             return TimeFramesNode(**common)
         case NodeKind.EXPORT_FRAMES:
             return ExportFramesNode(**common)
+        case NodeKind.EXPORT_GIF:
+            return ExportGifNode(**common)
         case NodeKind.FRAME_POSTPROCESS:
             return FramePostprocessNode(
                 config=default_postprocess_config(),

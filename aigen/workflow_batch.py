@@ -12,7 +12,7 @@ from aigen.image_io import IMAGE_EXTENSIONS, image_alpha, open_image
 from aigen.manifest_io import sha256_file
 from aigen.workflow_artifacts import ImageArtifact, ImageBatchArtifact
 from aigen.workflow_graph import (
-    ImageExportConfig, ImageExportNode, ImageSourceNode, NodePortRef, WorkflowConnection,
+    ExportGifConfig, ImageExportConfig, ImageExportNode, ImageSourceNode, NodePortRef, WorkflowConnection,
     WorkflowGraph, node_definition,
 )
 
@@ -78,31 +78,47 @@ class CompiledImageExport:
     replace: bool
 
 
-def plan_export(config: ImageExportConfig, names: tuple[str, ...], base: Path,
-                reserved: set[Path]) -> CompiledImageExport:
-    if not config.path.strip():
-        raise ValueError("Image Export needs an output directory")
-    directory = (base / Path(config.path).expanduser()).resolve()
+def export_directory(path: str, base: Path, label: str) -> Path:
+    if not path.strip():
+        raise ValueError(f"{label} needs an output directory")
+    directory = (base / Path(path).expanduser()).resolve()
     if directory.exists() and not directory.is_dir():
         raise ValueError(f"Not an output directory: {directory}")
+    return directory
+
+
+def _reserve(directory: Path, name: str, suffix: str, replace: bool, reserved: set[Path]) -> str:
+    if not name or name in (".", "..") or Path(name).name != name or "\\" in name:
+        raise ValueError(f"Invalid export filename: {name!r}")
+    extension = Path(name).suffix.lower()
+    if extension in IMAGE_EXTENSIONS or extension == suffix:
+        name = str(Path(name).with_suffix(suffix))
+    else:
+        name += suffix
+    destination = directory / name
+    if destination in reserved:
+        raise ValueError(f"Duplicate export filename: {destination}")
+    if not replace and (destination.exists() or destination.is_symlink()):
+        raise ValueError(f"Output already exists: {destination}")
+    reserved.add(destination)
+    return name
+
+
+def plan_gif_export(config: ExportGifConfig, base: Path, reserved: set[Path]) -> ExportGifConfig:
+    directory = export_directory(config.path, base, "Export GIF")
+    filename = _reserve(directory, config.filename, ".gif", config.replace, reserved)
+    return config.model_copy(update={"path": str(directory), "filename": filename})
+
+
+def plan_export(config: ImageExportConfig, names: tuple[str, ...], base: Path,
+                reserved: set[Path]) -> CompiledImageExport:
+    directory = export_directory(config.path, base, "Image Export")
     filenames = []
     for original in names:
         stem = Path(original).stem
         suffix = Path(original).suffix if config.format == "original" else "." + config.format
         name = config.filename.replace("{stem}", stem).replace("{original_name}", original)
-        if not name or name in (".", "..") or Path(name).name != name or "\\" in name:
-            raise ValueError(f"Invalid export filename: {name!r}")
-        if Path(name).suffix.lower() in IMAGE_EXTENSIONS:
-            name = str(Path(name).with_suffix(suffix))
-        else:
-            name += suffix
-        destination = directory / name
-        if destination in reserved:
-            raise ValueError(f"Duplicate export filename: {destination}")
-        if not config.replace and (destination.exists() or destination.is_symlink()):
-            raise ValueError(f"Output already exists: {destination}")
-        reserved.add(destination)
-        filenames.append(name)
+        filenames.append(_reserve(directory, name, suffix, config.replace, reserved))
     return CompiledImageExport(directory, tuple(filenames), config.replace)
 
 

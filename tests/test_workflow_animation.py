@@ -22,6 +22,7 @@ from aigen.workflow_graph import (
 from aigen.workflow_media_results import export_media
 from aigen.workflow_property_widgets import PropertyInput, PropertySelect, PropertyTextArea
 from aigen.workflow_results import load_node_result
+from aigen.workflow_saves import set_values
 from aigen.workflow_script import Flow
 from aigen.workflow_templates import animation_workflow_template, create_workflow_node
 from test_workflow_properties import menu_command, open_editor, property_widget, select_node
@@ -228,6 +229,24 @@ class AnimationWorkflowTests(unittest.TestCase):
 
 
 class AnimationEditorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_gif_example_runs_from_the_editor_and_opens_as_video(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        graph = load_workflow_document(EXAMPLES / "animation-gif.json")
+        graph = set_values(graph, [f"gif.path={root}"])
+        with patch.object(image_tui, "DEFAULT_WORKFLOW_RUNS_ROOT", root / "runs"):
+            async with open_editor(graph, root) as (app, editor, pilot, _):
+                await select_node(app, editor, pilot, "gif")
+                property_widget(editor, PropertyInput, "scale").value = "3"
+                await pilot.press("f5")
+                await pilot.pause()
+                await finish_process(app, pilot)
+                await menu_command(app, pilot, "results", context=True)
+                await app.screen.workers.wait_for_complete()
+                video = load_node_result(app.screen.manifest_path).outputs["video"]
+                self.assertEqual(video.path, str(root / "coin.gif"))
+                self.assertEqual((video.info.width, video.info.height, video.info.frames), (576, 288, 24))
+                self.assertEqual(video.info.timeline.duration, 1)
+
     async def test_comparison_grid_labels_are_multiline_and_saved(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         graph = load_workflow_document(EXAMPLES / "comparison-grid.json")

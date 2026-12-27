@@ -34,7 +34,8 @@ from aigen.generation.image_edit_batch import (
     run_image_edit_batch,
 )
 from aigen.generation.xpixel import XPIXEL_MODEL, XPixelizer
-from aigen.manifest_io import atomic_write_json, read_json
+from aigen.gif_export import export_gif
+from aigen.manifest_io import atomic_write_json, read_json, sha256_file
 from aigen.progress import (
     DEFAULT_PROGRESS_INTERVAL_SECONDS,
     SILENT_STATUS,
@@ -80,7 +81,7 @@ from aigen.workflow_graph import (
     AlphaThresholdNode, RemoveBackgroundNode,
     PaletteReductionNode,
     ArtifactType,
-    ExtractVideoFramesNode, ExportFramesNode,
+    ExtractVideoFramesNode, ExportFramesNode, ExportGifConfig, ExportGifNode,
     FramePostprocessNode,
     XPixelConfig,
     AnimationNode, AnimeGenI2VNode, FramePixelTransform, CompareFramesNode, CompareAnimationsNode, ComparisonGridNode,
@@ -287,6 +288,15 @@ def execute_workflow(
                         _emit(event_sink, node_id=node.id, node_kind=node.kind, status="running")
                         export_frames(cast(CompiledFrameExport, compiled_node.config), frames)
                         source_outputs = {"images": frames}
+                    elif isinstance(node, ExportGifNode):
+                        _emit(event_sink, node_id=node.id, node_kind=node.kind, status="running")
+                        config = cast(ExportGifConfig, compiled_node.config)
+                        path = Path(config.path) / config.filename
+                        export_gif(cast(Sequence[ImageSequenceArtifact], inputs["images"]), path,
+                                   scale=config.scale, background=config.background, plays=config.plays, replace=config.replace)
+                        identity = sha256_file(path)
+                        source_outputs = {"video": VideoArtifact(path=path.as_posix(), identity=identity, content_sha256=identity,
+                                                                 info=node_cache.video_info(path, identity))}
                     elif isinstance(node, ImageCollectionNode):
                         candidates = tuple(
                             load_node_result(node_manifests[wire.source.node_id]).candidate(

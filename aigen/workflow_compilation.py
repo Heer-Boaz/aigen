@@ -33,7 +33,7 @@ from aigen.generation.image_edit import (
 )
 from aigen.manifest_io import ManifestIOError
 from aigen.runtime_profiles import PROJECT_ROOT, resolve_project_path
-from aigen.workflow_batch import CompiledImageExport, directory_names, plan_export
+from aigen.workflow_batch import CompiledImageExport, directory_names, plan_export, plan_gif_export
 from aigen.workflow_frame_finishing import CompiledFrameExport, check_frame_table, plan_frame_export
 from aigen.workflow_graph import (
     ResizeNode, ResizeConfig,
@@ -45,6 +45,7 @@ from aigen.workflow_graph import (
     ExtractVideoFramesConfig,
     ExtractVideoFramesNode,
     AnimationConfig, AnimationNode, ImagesToFramesNode, CompareFramesNode, ComparisonGridNode, MakePaletteNode, ExportFramesNode,
+    ExportGifNode,
     FramePostprocessNode,
     IllustrationUpscaleConfig,
     ImageEditConfig,
@@ -366,6 +367,8 @@ def compile_workflow(
             names = config.filenames
         elif isinstance(node, ExportFramesNode):
             config = plan_frame_export(node.config, base_dir)
+        elif isinstance(node, ExportGifNode):
+            config = plan_gif_export(node.config, base_dir, reserved)
         elif isinstance(node, ImageSourceNode) and node.config.mode == "directory":
             if not node.config.path.strip():
                 raise ValueError(f"source directory is required for node {node.id}")

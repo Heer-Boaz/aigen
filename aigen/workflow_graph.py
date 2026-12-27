@@ -76,6 +76,7 @@ class NodeKind(StrEnum):
     PICK_FRAMES = "pick-frames"
     TIME_FRAMES = "time-frames"
     EXPORT_FRAMES = "export-frames"
+    EXPORT_GIF = "export-gif"
     FRAME_POSTPROCESS = "frame-postprocess"
     VIDEO_SOURCE = "video-source"
     AUDIO_SOURCE = "audio-source"
@@ -507,12 +508,22 @@ class ExportFramesConfig(WorkflowModel):
     max_height: int = Field(default=0, ge=0)
 
 
+class ExportGifConfig(WorkflowModel):
+    path: str = ""
+    filename: str = "animation.gif"
+    scale: int = Field(default=1, ge=1)
+    background: str = "transparent"
+    plays: int = Field(default=0, ge=0, le=65536)
+    replace: bool = False
+
+
 AnimationConfig: TypeAlias = (
     ImagesToFramesConfig | InspectSpriteSheetConfig | SplitSpriteSheetConfig | FitFramesConfig
     | PackSpriteSheetConfig | InspectFramesConfig | CompareFramesConfig | CheckFootingConfig | CompareAnimationsConfig
     | ComparisonGridConfig
     | CutOutFramesConfig | ScaleFramesConfig | TurnFramesConfig | NudgeFramesConfig | MatchFrameColorsConfig | MakePaletteConfig
     | ApplyPaletteConfig | OverlayPartConfig | TrimFramesConfig | PickFramesConfig | TimeFramesConfig | ExportFramesConfig
+    | ExportGifConfig
 )
 
 
@@ -765,13 +776,18 @@ class ExportFramesNode(WorkflowNodeBase):
     config: ExportFramesConfig = Field(default_factory=ExportFramesConfig)
 
 
+class ExportGifNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.EXPORT_GIF] = NodeKind.EXPORT_GIF
+    config: ExportGifConfig = Field(default_factory=ExportGifConfig)
+
+
 AnimationNode: TypeAlias = (
     ImagesToFramesNode | InspectSpriteSheetNode | SplitSpriteSheetNode | FitFramesNode
     | PackSpriteSheetNode | InspectFramesNode | CompareFramesNode | CheckFootingNode | CompareAnimationsNode
     | ComparisonGridNode
     | CutOutFramesNode | ScaleFramesNode | TurnFramesNode | NudgeFramesNode | MatchFrameColorsNode | MakePaletteNode
     | ApplyPaletteNode | OverlayPartNode | TrimFramesNode | PickFramesNode | TimeFramesNode
-    | ExportFramesNode
+    | ExportFramesNode | ExportGifNode
 )
 
 
@@ -869,6 +885,7 @@ _IMAGE_OUTPUT = PortDefinition("image", (ArtifactType.IMAGE,), label="Image")
 # An image, or a sequence of one frame.
 _ONE_PICTURE = (ArtifactType.IMAGE, ArtifactType.IMAGE_SEQUENCE)
 _FRAMES_INPUT = PortDefinition("images", (ArtifactType.IMAGE_SEQUENCE,), required=True, label="Frames")
+_ANIMATIONS_INPUT = PortDefinition("images", (ArtifactType.IMAGE_SEQUENCE,), required=True, multiple=True, label="Animations")
 _VIDEO_OUTPUT = PortDefinition("video", (ArtifactType.VIDEO,), label="Video")
 _SEQUENCE_OUTPUT = PortDefinition(
     "images",
@@ -1105,7 +1122,7 @@ NODE_DEFINITIONS = MappingProxyType(
         ),
         NodeKind.COMPARE_ANIMATIONS: NodeDefinition(
             kind=NodeKind.COMPARE_ANIMATIONS, label="Compare animations",
-            inputs=(PortDefinition("images", (ArtifactType.IMAGE_SEQUENCE,), required=True, multiple=True, label="Animations"),),
+            inputs=(_ANIMATIONS_INPUT,),
             outputs=(_IMAGE_OUTPUT,),
         ),
         NodeKind.COMPARISON_GRID: NodeDefinition(
@@ -1167,6 +1184,10 @@ NODE_DEFINITIONS = MappingProxyType(
         NodeKind.EXPORT_FRAMES: NodeDefinition(
             kind=NodeKind.EXPORT_FRAMES, label="Export frames",
             inputs=(_FRAMES_INPUT,), outputs=(_SEQUENCE_OUTPUT,),
+        ),
+        NodeKind.EXPORT_GIF: NodeDefinition(
+            kind=NodeKind.EXPORT_GIF, label="Export GIF",
+            inputs=(_ANIMATIONS_INPUT,), outputs=(_VIDEO_OUTPUT,),
         ),
         NodeKind.FRAME_POSTPROCESS: NodeDefinition(
             kind=NodeKind.FRAME_POSTPROCESS,

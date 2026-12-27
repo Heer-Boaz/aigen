@@ -323,7 +323,7 @@ class WorkflowResults(ModalScreen[tuple[str, ImageResultReference] | None]):
                             else "frames.zip" if isinstance(candidate.artifact, ImageSequenceArtifact) else media_path(candidate.artifact).name)
                 if isinstance(candidate, ImageCandidate) and candidate.reference.filename:
                     filename = Path(candidate.reference.filename).with_suffix(Path(candidate.image.path).suffix).name
-                prompt = ("Original frames (.zip) or silent loop (.apng)"
+                prompt = ("Original frames (.zip) or silent loop (.apng or .gif)"
                           if isinstance(candidate, MediaCandidate) and isinstance(candidate.artifact, ImageSequenceArtifact)
                           else "Destination path")
                 self.app.push_screen(PromptDialog("Export result", prompt, str(Path.cwd() / filename)),

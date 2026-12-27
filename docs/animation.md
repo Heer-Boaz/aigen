@@ -13,6 +13,7 @@ The basic cutting and comparison examples run locally without model downloads.
 | Start from | Open this workflow | Change |
 | --- | --- | --- |
 | A sheet | [Sprite animation](../assets/workflows/animation-sheet.json) | Set the sheet path, columns, rows, FPS and target size. |
+| Timed sprites | [Export a GIF at two speeds](../assets/workflows/animation-gif.json) | Adjust the two timings and the output directory. The example replaces `runs/animation-gif/coin.gif` each time. |
 | Two versions | [Compare two animations](../assets/workflows/animation-compare.json) | Point each image at a sheet. The sample aligns the second copy of the same sheet. For a direct A/B check connect Candidate frames straight to Compare frames. |
 | Several sizes or filters | [Comparison grid](../assets/workflows/comparison-grid.json) | Choose a few poses in **Pick frames**. Compare the same poses at two sizes with nearest and Lanczos sampling. |
 | A drawing or frames to pixelize | [XPixel outlines and transparency](../assets/workflows/xpixel.json) | Requires the optional [XPixel installation](../README.md#optional-xpixel-sprite-conversion). Compare the input with two outlines and a preserved silhouette. |
@@ -90,13 +91,34 @@ reference, the left pane shows the previous frame. Step to frame 1 to
 check the last-to-first transition. Switch back to **Output** to read the
 report. Export on this node always saves the report.
 
-**Export** accepts two extensions for a sequence. Both work with `--save`.
+**Export** accepts three extensions for a sequence. All work with `--save`.
 Playback speed has no effect on the files.
 
 * `.apng` writes a silent, repeating animated PNG at full resolution with
   transparency and individual frame durations. It needs two or more timed
   frames on one canvas. Use **Fit frames** to make their dimensions match.
+* `.gif` saves a silent loop at the original size with binary transparency.
+  Pixels with an alpha below 128 are transparent. Each frame has up to 255
+  visible colors. Use `.apng` for smooth alpha or exact sub-20 ms timing.
 * `.zip` saves numbered originals, `frames.json` and any source audio file.
+
+### Share a loop or compare animations side by side
+
+Connect one or more sequences to **Export GIF**. The first connection
+appears on the left. Each sequence keeps its canvas and timing, with the
+bottom edges aligned. A single pose stays still. Shorter sequences repeat
+until the longest animation ends. For a seamless comparison of two cycles
+lasting 48 and 30 ticks, set **Time frames** to repeat them 5 and 8 times
+respectively. Both end after 240 ticks.
+
+The node rounds transition times to hundredths of a second. Changes less
+than 20 ms apart can share a frame so browsers play the loop at the intended
+speed. The video output also connects to **Extract video frames**.
+
+```sh
+.venv/bin/aigen workflow run --input assets/workflows/animation-gif.json \
+  --set gif.background='#b3c3d6' --set gif.scale=3 --set gif.plays=0
+```
 
 Use **Extract video frames** for a video source. **Assemble video** uses
 the recorded timing and accepts equal, even dimensions. Choose a background
@@ -271,6 +293,7 @@ flies or glows. It stays in the middle while frames grow and shrink.
 | Apply palette (`apply-palette`) | Writes indexed PNG frames with the colors of the `palette` picture. Index 0 is transparent. Put it near the end: after it, only trimming, picking and timing leave the frames indexed. |
 | Pick frames (`pick-frames`) | `frames`: the chosen frames in their order, such as `1-4 8 1` or `4-1`. `1-48/4` takes every fourth, for a video. They keep the time that they stay. |
 | Time frames (`time-frames`) | `holds`: the ticks that each frame stays at `fps`, one number or one per frame. `repeat` plays the sequence more often. |
+| Export GIF (`export-gif`) | `path` is a directory relative to the workflow file. `filename` defaults to `animation.gif`. Set `replace` to overwrite a file. `scale` enlarges whole pixels. `background` accepts `transparent` or an opaque color. `plays` is the total play count, with 0 for an endless loop. |
 | Export frames (`export-frames`) | Writes a file per frame. `{number}` counts from `first` and may come more than once in `filename`. The directory is relative to the workflow file. Existing files are protected, unless `replace` is on. `max_width` and `max_height` refuse frames that do not fit their place in video memory; 0 is no limit. |
 
 `reference`, `measured` and `part` take an image or a sequence of one frame, for
@@ -357,6 +380,7 @@ without = ["hat"]
 .venv/bin/aigen workflow run --input hero.toml --save idle=/tmp/idle.png  # shows one animation
 .venv/bin/aigen workflow run --input hero.toml --save walk-source=/tmp/all.png  # what `frames` chooses from
 .venv/bin/aigen workflow run --input hero.toml --save walk=/tmp/walk.apng  # plays it as long as the game does
+.venv/bin/aigen workflow run --input hero.toml --save walk=/tmp/walk.gif   # share the timed loop
 .venv/bin/aigen workflow run --input hero.toml --save overview=/tmp/all.png --save overview=/tmp/all.json
 .venv/bin/aigen workflow run --input hero.toml --save walk-footing=/tmp/floor.png
 .venv/bin/aigen workflow new --from hero.toml --output hero.json        # a workflow for the editor

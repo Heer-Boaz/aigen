@@ -73,7 +73,7 @@ class AnimatedExportTests(unittest.TestCase):
         doc = animation_workflow_template()
         run = execute_workflow(compile_workflow_run(doc, target_node_ids=("fit",)),
                                runs_root=self.root / "runs", progress=SILENT_STATUS)
-        paths = [self.root / f"demo.{ext}" for ext in ("apng", "zip", "png")]
+        paths = [self.root / f"demo.{ext}" for ext in ("apng", "zip", "png", "gif")]
         selections = parse_saves(doc, [f"fit={path}" for path in paths])
         save_results(run.node_manifests, selections)
         with Image.open(paths[0]) as loop:
@@ -81,6 +81,9 @@ class AnimatedExportTests(unittest.TestCase):
         self.assertTrue(paths[1].read_bytes().startswith(b"PK"))
         with Image.open(paths[2]) as overview:
             self.assertEqual(overview.n_frames, 1)
+        with Image.open(paths[3]) as gif:
+            self.assertEqual((gif.format, gif.n_frames, gif.info["loop"]), ("GIF", 12, 0))
+            self.assertEqual(sum(f.info["duration"] for f in ImageSequence.Iterator(gif)), 1000)
 
     def test_batch_overview_uses_exif_and_checks_every_source(self):
         source = self.root / "tall.png"

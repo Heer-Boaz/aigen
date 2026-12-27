@@ -67,7 +67,7 @@ from aigen.workflow_editor import WorkflowEditor
 from aigen.workflow_execution import WORKFLOW_EVENT_PREFIX
 from aigen.workflow_graph import (
     AudioSourceNode,
-    ImageSourceNode, ImageExportNode,
+    ImageSourceNode, ImageExportNode, ExportFramesNode, ExportGifNode,
     LoraSourceNode,
     ReferencePackNode,
     VideoSourceNode,
@@ -95,8 +95,8 @@ CONFIG_ROOT = (
     else Path.home() / ".config"
 )
 STATE_PATH = CONFIG_ROOT / "aigen" / "image-tui.json"
-VIDEO_EXTENSIONS = frozenset({".avi", ".m4v", ".mkv", ".mov", ".mp4", ".webm"})
-AUDIO_EXTENSIONS = VIDEO_EXTENSIONS | frozenset({".aac", ".aif", ".aiff", ".flac", ".m4a", ".mp3", ".ogg", ".opus", ".wav", ".wma"})
+VIDEO_EXTENSIONS = frozenset({".avi", ".gif", ".m4v", ".mkv", ".mov", ".mp4", ".webm"})
+AUDIO_EXTENSIONS = (VIDEO_EXTENSIONS - {".gif"}) | {".aac", ".aif", ".aiff", ".flac", ".m4a", ".mp3", ".ogg", ".opus", ".wav", ".wma"}
 CONFIG_EXTENSIONS = frozenset({".json"})
 SAM_SELECTION_EXTENSIONS = frozenset({".json"})
 LORA_EXTENSIONS = frozenset({".safetensors"})
@@ -1277,12 +1277,12 @@ class ImageGenerationApp(App[None]):
         if editor is None:
             return
         node = self.workflow_buffer.document.node(event.node_id)
-        directory = isinstance(node, ImageExportNode) or (
+        directory = isinstance(node, (ImageExportNode, ExportFramesNode, ExportGifNode)) or (
             isinstance(node, ImageSourceNode) and node.config.mode == "directory"
         )
         value = event.current_value
         if directory:
-            title = "Select image directory"
+            title = "Select image directory" if isinstance(node, ImageSourceNode) else "Select output directory"
             extensions = frozenset()
             value = str(self._workflow_base_dir() / Path(value).expanduser())
         elif isinstance(node, ImageSourceNode):

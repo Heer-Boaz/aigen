@@ -98,7 +98,7 @@ def save_results(manifests: Mapping[str, Path], saves: Sequence[tuple[NodePortRe
             files = {name: Path(image.path) for name, image in artifact.images.items()}
             checksums = tuple(image.content_sha256 for image in artifact.images.values())
         elif isinstance(artifact, ImageSequenceArtifact):
-            if suffix in (".apng", ".zip"):
+            if suffix in (".apng", ".gif", ".zip"):
                 export_frame_sequence(artifact, path, replace=True)
                 continue
             files = {f"{number}{Path(file).suffix}": Path(file) for number, file in enumerate(artifact.paths, 1)}

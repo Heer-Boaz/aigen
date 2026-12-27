@@ -27,7 +27,7 @@ from aigen.workflow_graph import (
     ImagesToFramesNode, InspectSpriteSheetNode, SplitSpriteSheetNode, FitFramesNode,
     PackSpriteSheetNode, InspectFramesNode, CompareFramesNode, CheckFootingNode, CompareAnimationsNode, ComparisonGridNode,
     CutOutFramesNode, ScaleFramesNode, TurnFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
-    ApplyPaletteNode, OverlayPartNode, TrimFramesNode, PickFramesNode, TimeFramesNode, ExportFramesNode,
+    ApplyPaletteNode, OverlayPartNode, TrimFramesNode, PickFramesNode, TimeFramesNode, ExportFramesNode, ExportGifNode,
     ImageEditNode,
     LoraSourceNode,
     CharacterEditNode,
@@ -458,6 +458,10 @@ def node_description(node: WorkflowNode) -> str:
         return "Choose frames and their order, such as 1-4 8 1. A range may run back, such as 4-1. 1-48/4 takes every fourth frame. Frames keep the time that they stay. Audio is dropped."
     if isinstance(node, TimeFramesNode):
         return "Set how many ticks each frame stays, at FPS ticks a second: one number for all, or one for each. Repeat plays the sequence more often, to judge a loop. Audio is dropped."
+    if isinstance(node, ExportGifNode):
+        return ("Write a silent GIF. Connect animations in left-to-right order on a common floor. "
+                "Shorter loops repeat until the longest ends. Scale enlarges whole pixels. "
+                "Use transparent or a color such as #b3c3d6. Plays 0 repeats forever and 1 plays once.")
     if isinstance(node, ExportFramesNode):
         return "Write each frame to a file of its own. {number} counts from First, and may come more than once. Existing files are protected, unless Replace is on."
     if isinstance(node, CompareFramesNode):
