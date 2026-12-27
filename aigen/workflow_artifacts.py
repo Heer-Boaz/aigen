@@ -145,6 +145,15 @@ WorkflowArtifact: TypeAlias = Annotated[
 ArtifactT = TypeVar("ArtifactT", bound=_ArtifactModel)
 
 
+def image_paths(artifact: ImageArtifact | ImageBatchArtifact | ImageSequenceArtifact) -> tuple[str, ...]:
+    """Files in display order for a port that consumes the entire input."""
+    if isinstance(artifact, ImageSequenceArtifact):
+        return artifact.paths
+    if isinstance(artifact, ImageArtifact):
+        return (artifact.path,)
+    return tuple(image.path for image in artifact.images.values())
+
+
 def one_artifact(inputs: Mapping[str, Sequence[WorkflowArtifact]], port: str, artifact_class: type[ArtifactT]) -> ArtifactT:
     artifacts = inputs[port]
     if len(artifacts) != 1 or not isinstance(artifacts[0], artifact_class):

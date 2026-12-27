@@ -44,7 +44,7 @@ from aigen.workflow_graph import (
     AnimeGenI2VConfig,
     ExtractVideoFramesConfig,
     ExtractVideoFramesNode,
-    AnimationConfig, AnimationNode, ImagesToFramesNode, CompareFramesNode, MakePaletteNode, ExportFramesNode,
+    AnimationConfig, AnimationNode, ImagesToFramesNode, CompareFramesNode, ComparisonGridNode, MakePaletteNode, ExportFramesNode,
     FramePostprocessNode,
     IllustrationUpscaleConfig,
     ImageEditConfig,
@@ -331,9 +331,17 @@ def compile_workflow(
             if isinstance(node, CharacterEditNode) and node.config.backend == "flux2-klein":
                 if "scene" in node_incoming or ("pose" in node_incoming and node.config.pose_mode == "keypoint"):
                     raise ValueError(f"node {node.id}: structural depth/edge/keypoint controls require the explicit Qwen character route")
+        if isinstance(node, ComparisonGridNode):
+            rows, columns = node.config.labels
+            count = len(node_incoming["images"])
+            if rows and columns:
+                if count != len(rows) * len(columns):
+                    raise ValueError(f"{node.id} has {len(rows)} rows and {len(columns)} columns but {count} cells")
+            elif (rows or columns) and count % len(rows or columns):
+                raise ValueError(f"{node.id} cannot divide {count} cells evenly over {len(rows or columns)} labels")
         parents = [compiled_nodes[wire.source.node_id] for wires in node_incoming.values() for wire in wires]
         # These consume each entire input in order, even across directories.
-        batches = set() if isinstance(node, (ImagesToFramesNode, MakePaletteNode)) else {
+        batches = set() if isinstance(node, (ImagesToFramesNode, MakePaletteNode, ComparisonGridNode)) else {
             parent.batch_source for parent in parents if parent.batch_source is not None
         }
         if len(batches) > 1:

@@ -61,6 +61,7 @@ class NodeKind(StrEnum):
     COMPARE_FRAMES = "compare-frames"
     CHECK_FOOTING = "check-footing"
     COMPARE_ANIMATIONS = "compare-animations"
+    COMPARISON_GRID = "comparison-grid"
     SCALE_FRAMES = "scale-frames"
     TURN_FRAMES = "turn-frames"
     CUT_OUT_FRAMES = "cut-out-frames"
@@ -417,6 +418,18 @@ class CompareAnimationsConfig(WorkflowModel):
     pivot: Pivot = "bottom"
 
 
+class ComparisonGridConfig(WorkflowModel):
+    row_labels: str = ""
+    column_labels: str = ""
+    scale: int = Field(default=1, ge=1, le=8)
+    pivot: Pivot = "bottom"
+
+    @property
+    def labels(self) -> tuple[list[str], list[str]]:
+        return ([s.strip() for s in self.row_labels.splitlines() if s.strip()],
+                [s.strip() for s in self.column_labels.splitlines() if s.strip()])
+
+
 class ScaleFramesConfig(WorkflowModel):
     factor: float = Field(default=0.25, gt=0, allow_inf_nan=False)
     sharpen: int = Field(default=60, ge=0)
@@ -489,6 +502,7 @@ class ExportFramesConfig(WorkflowModel):
 AnimationConfig: TypeAlias = (
     ImagesToFramesConfig | InspectSpriteSheetConfig | SplitSpriteSheetConfig | FitFramesConfig
     | PackSpriteSheetConfig | InspectFramesConfig | CompareFramesConfig | CheckFootingConfig | CompareAnimationsConfig
+    | ComparisonGridConfig
     | CutOutFramesConfig | ScaleFramesConfig | TurnFramesConfig | NudgeFramesConfig | MatchFrameColorsConfig | MakePaletteConfig
     | ApplyPaletteConfig | OverlayPartConfig | TrimFramesConfig | PickFramesConfig | TimeFramesConfig | ExportFramesConfig
 )
@@ -683,6 +697,11 @@ class CompareAnimationsNode(WorkflowNodeBase):
     config: CompareAnimationsConfig = Field(default_factory=CompareAnimationsConfig)
 
 
+class ComparisonGridNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.COMPARISON_GRID] = NodeKind.COMPARISON_GRID
+    config: ComparisonGridConfig = Field(default_factory=ComparisonGridConfig)
+
+
 class CutOutFramesNode(WorkflowNodeBase):
     kind: Literal[NodeKind.CUT_OUT_FRAMES] = NodeKind.CUT_OUT_FRAMES
     config: CutOutFramesConfig = Field(default_factory=CutOutFramesConfig)
@@ -741,6 +760,7 @@ class ExportFramesNode(WorkflowNodeBase):
 AnimationNode: TypeAlias = (
     ImagesToFramesNode | InspectSpriteSheetNode | SplitSpriteSheetNode | FitFramesNode
     | PackSpriteSheetNode | InspectFramesNode | CompareFramesNode | CheckFootingNode | CompareAnimationsNode
+    | ComparisonGridNode
     | CutOutFramesNode | ScaleFramesNode | TurnFramesNode | NudgeFramesNode | MatchFrameColorsNode | MakePaletteNode
     | ApplyPaletteNode | OverlayPartNode | TrimFramesNode | PickFramesNode | TimeFramesNode
     | ExportFramesNode
@@ -1078,6 +1098,12 @@ NODE_DEFINITIONS = MappingProxyType(
         NodeKind.COMPARE_ANIMATIONS: NodeDefinition(
             kind=NodeKind.COMPARE_ANIMATIONS, label="Compare animations",
             inputs=(PortDefinition("images", (ArtifactType.IMAGE_SEQUENCE,), required=True, multiple=True, label="Animations"),),
+            outputs=(_IMAGE_OUTPUT,),
+        ),
+        NodeKind.COMPARISON_GRID: NodeDefinition(
+            kind=NodeKind.COMPARISON_GRID, label="Comparison grid",
+            inputs=(PortDefinition("images", (ArtifactType.IMAGE_SEQUENCE, ArtifactType.IMAGE),
+                                   required=True, multiple=True, label="Cells"),),
             outputs=(_IMAGE_OUTPUT,),
         ),
         NodeKind.CUT_OUT_FRAMES: NodeDefinition(

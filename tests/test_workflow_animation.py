@@ -20,8 +20,9 @@ from aigen.workflow_graph import (
     WorkflowConnection, WorkflowGraph,
 )
 from aigen.workflow_media_results import export_media
-from aigen.workflow_property_widgets import PropertyInput, PropertySelect
+from aigen.workflow_property_widgets import PropertyInput, PropertySelect, PropertyTextArea
 from aigen.workflow_results import load_node_result
+from aigen.workflow_script import Flow
 from aigen.workflow_templates import animation_workflow_template, create_workflow_node
 from test_workflow_properties import menu_command, open_editor, property_widget, select_node
 from test_workflow_results_tui import finish_process
@@ -64,6 +65,77 @@ class AnimationWorkflowTests(unittest.TestCase):
         folder = self.execute(load_workflow_document(EXAMPLES / "animation-directory.json"))
         with Image.open(folder.terminal_outputs["pack"]["image"].path) as strip:
             self.assertEqual(strip.size, (576, 96))
+
+    def test_grid_cells_keep_order_size_and_transparency_across_directories_and_frames(self):
+        flow = Flow("Grid with mixed inputs")
+        for folder in ("a", "b"):
+            (self.root / folder).mkdir()
+        for i in (10, 2):
+            Image.new("RGB", (4, i), (i, 0, 0)).save(self.root / "a" / f"{i}.png")
+        tile = Image.new("P", (2, 1))
+        tile.putpalette([255, 0, 0, 0, 255, 0])
+        tile.putpixel((1, 0), 1)
+        tile.save(self.root / "b/1.png", transparency=0)
+        exif = Image.Exif()
+        exif[274] = 6
+        Image.new("RGBA", (3, 5), (0, 0, 255, 128)).save(self.root / "portrait.png", exif=exif)
+        source = flow.add("image-source", path=str(self.root / "portrait.png"))
+        a = flow.add("image-source", mode="directory", path=str(self.root / "a"))
+        b = flow.add("image-source", mode="directory", path=str(self.root / "b"))
+        frames = flow.add("images-to-frames", images=a)
+        flow.add("comparison-grid", "grid", images=[b, a, frames, source], scale=3,
+                 row_labels="First row\n\n Last row ", column_labels="Two sizes\nMore")
+        run = self.execute(flow.document)
+        grid = load_node_result(run.node_manifests["grid"])
+        report = grid.details.measured_outputs["image"]["report"]
+        self.assertEqual(report["rows"], ["First row", "Last row"])
+        self.assertEqual(report["columns"], ["Two sizes", "More"])
+        self.assertEqual([(c["row"], c["column"]) for c in report["cells"]], [(1, 1), (1, 2), (2, 1), (2, 2)])
+        cells = [c["frames"] for c in report["cells"]]
+        self.assertEqual([[f["size"] for f in cell] for cell in cells],
+                         [[[2, 1]], [[4, 2], [4, 10]], [[4, 2], [4, 10]], [[5, 3]]])
+        with Image.open(grid.outputs["image"].path) as image:
+            x, y, right, bottom = cells[0][0]["box"]
+            background = image.getpixel((x - 1, y))
+            self.assertEqual(image.getpixel((x + 2, y)), background)
+            self.assertEqual(image.getpixel((x + 3, y)), (0, 255, 0))
+            self.assertEqual((right - x, bottom - y), (6, 3))
+            self.assertEqual({f["box"][3] for cell in cells[:2] for f in cell}, {bottom})
+            for frame, red in zip(cells[1], (2, 10)):
+                self.assertEqual(image.getpixel(tuple(frame["box"][:2])), (red, 0, 0))
+            self.assertEqual(image.getpixel(tuple(cells[3][0]["box"][:2])),
+                             tuple((c * 127 + d * 128 + 127) // 255 for c, d in zip(background, (0, 0, 255))))
+
+    def test_comparison_example_infers_axes_and_only_reuses_the_same_layout_and_pixels(self):
+        editor = WorkflowEditBuffer(load_workflow_document(EXAMPLES / "comparison-grid.json"))
+        def result():
+            return load_node_result(self.execute(editor.document).node_manifests["grid"])
+        grid = result()
+        self.assertEqual([len(c["frames"]) for c in grid.details.measured_outputs["image"]["report"]["cells"]], [3] * 4)
+        editor.update_node_config("cut", "fps", 24)
+        self.assertEqual(result().status, "reused")
+        for field, names, expected in (
+            ("row_labels", "", (["1", "2"], ["20 px", "40 px"])),
+            ("column_labels", "", (["1"], ["1", "2", "3", "4"])),
+            ("row_labels", "One\nTwo", (["One", "Two"], ["1", "2"])),
+        ):
+            editor.update_node_config("grid", field, names)
+            grid = result()
+            self.assertEqual(grid.status, "completed")
+            report = grid.details.measured_outputs["image"]["report"]
+            self.assertEqual((report["rows"], report["columns"]), expected)
+        editor.update_node_config("grid", "pivot", "center")
+        row = result().details.measured_outputs["image"]["report"]["cells"][:2]
+        self.assertEqual(len({f["box"][1] + f["box"][3] for c in row for f in c["frames"]}), 1)
+
+    def test_rejects_mismatched_labels_during_compilation(self):
+        editor = WorkflowEditBuffer(load_workflow_document(EXAMPLES / "comparison-grid.json"))
+        editor.update_node_config("grid", "row_labels", "one\ntwo\nthree")
+        with self.assertRaisesRegex(ValueError, "3 rows and 2 columns but 4 cells"):
+            compile_workflow_run(editor.document, base_dir=EXAMPLES)
+        editor.update_node_config("grid", "column_labels", "")
+        with self.assertRaisesRegex(ValueError, "4 cells evenly over 3 labels"):
+            compile_workflow_run(editor.document, base_dir=EXAMPLES)
 
     def test_rate_change_reuses_pixels_and_reports_but_exports_current_timing(self):
         editor = WorkflowEditBuffer(animation_workflow_template())
@@ -156,6 +228,19 @@ class AnimationWorkflowTests(unittest.TestCase):
 
 
 class AnimationEditorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_comparison_grid_labels_are_multiline_and_saved(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        graph = load_workflow_document(EXAMPLES / "comparison-grid.json")
+        async with open_editor(graph, root) as (app, editor, pilot, path):
+            await select_node(app, editor, pilot, "grid")
+            for field, names in (("row_labels", "First filter\nSecond filter"), ("column_labels", "Small\nLarge")):
+                widget = property_widget(editor, PropertyTextArea, field)
+                widget.focus()
+                widget.text = names
+                await pilot.press("ctrl+s")
+                await pilot.pause()
+                self.assertEqual(getattr(load_workflow_document(path).node("grid").config, field), names)
+
     async def test_real_editor_run_and_report_details(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         with patch.object(image_tui, "DEFAULT_WORKFLOW_RUNS_ROOT", root / "runs"):

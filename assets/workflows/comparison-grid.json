@@ -1,0 +1,26 @@
+{
+  "workflow_id": "example-comparison-grid",
+  "name": "Compare sprite sizes and filters",
+  "nodes": [
+    {"id": "sheet", "kind": "image-source", "title": "Source sheet", "layout": {"x": 4, "y": 11}, "config": {"path": "assets/workflows/animation-coin.png"}},
+    {"id": "cut", "kind": "split-sprite-sheet", "title": "Cut the sheet", "layout": {"x": 50, "y": 11}, "config": {"columns": 4, "rows": 3, "mode": "grid", "fps": 12}},
+    {"id": "sample", "kind": "pick-frames", "title": "Choose three frames", "layout": {"x": 96, "y": 11}, "config": {"frames": "1 3 6"}},
+    {"id": "nearest-20", "kind": "fit-frames", "title": "Nearest at 20 px", "layout": {"x": 142, "y": 2}, "config": {"width": 20, "height": 20, "anchor": "bottom"}},
+    {"id": "nearest-40", "kind": "fit-frames", "title": "Nearest at 40 px", "layout": {"x": 142, "y": 8}, "config": {"width": 40, "height": 40, "anchor": "bottom"}},
+    {"id": "lanczos-20", "kind": "fit-frames", "title": "Lanczos at 20 px", "layout": {"x": 142, "y": 14}, "config": {"width": 20, "height": 20, "anchor": "bottom", "resample": "lanczos"}},
+    {"id": "lanczos-40", "kind": "fit-frames", "title": "Lanczos at 40 px", "layout": {"x": 142, "y": 20}, "config": {"width": 40, "height": 40, "anchor": "bottom", "resample": "lanczos"}},
+    {"id": "grid", "kind": "comparison-grid", "title": "Compare filters and sizes", "layout": {"x": 188, "y": 11}, "config": {"row_labels": "Nearest\nLanczos", "column_labels": "20 px\n40 px", "scale": 3}}
+  ],
+  "connections": [
+    {"id": "wire-1", "source": {"node_id": "sheet", "port": "image"}, "target": {"node_id": "cut", "port": "image"}},
+    {"id": "wire-2", "source": {"node_id": "cut", "port": "images"}, "target": {"node_id": "sample", "port": "images"}},
+    {"id": "wire-3", "source": {"node_id": "sample", "port": "images"}, "target": {"node_id": "nearest-20", "port": "images"}},
+    {"id": "wire-4", "source": {"node_id": "sample", "port": "images"}, "target": {"node_id": "nearest-40", "port": "images"}},
+    {"id": "wire-5", "source": {"node_id": "sample", "port": "images"}, "target": {"node_id": "lanczos-20", "port": "images"}},
+    {"id": "wire-6", "source": {"node_id": "sample", "port": "images"}, "target": {"node_id": "lanczos-40", "port": "images"}},
+    {"id": "wire-7", "source": {"node_id": "nearest-20", "port": "images"}, "target": {"node_id": "grid", "port": "images"}},
+    {"id": "wire-8", "source": {"node_id": "nearest-40", "port": "images"}, "target": {"node_id": "grid", "port": "images"}, "order": 1},
+    {"id": "wire-9", "source": {"node_id": "lanczos-20", "port": "images"}, "target": {"node_id": "grid", "port": "images"}, "order": 2},
+    {"id": "wire-10", "source": {"node_id": "lanczos-40", "port": "images"}, "target": {"node_id": "grid", "port": "images"}, "order": 3}
+  ]
+}

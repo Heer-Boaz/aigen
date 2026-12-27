@@ -36,10 +36,10 @@ def oriented_image_size(image: Image.Image) -> tuple[int, int]:
     return image.size
 
 
-def frame_size(path: str | Path) -> tuple[int, int]:
-    """Generated frames are already upright. Asking for EXIF would decode the entire PNG."""
+def frame_size(path: str | Path, *, upright: bool = True) -> tuple[int, int]:
+    """Skip EXIF for generated frames, where asking for it would decode the entire PNG."""
     with Image.open(path) as header:
-        return header.size
+        return header.size if upright else oriented_image_size(header)
 
 
 def image_alpha(image: Image.Image) -> Image.Image | None:

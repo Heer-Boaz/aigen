@@ -14,6 +14,7 @@ The examples run locally without model downloads.
 | --- | --- | --- |
 | A sheet | [Sprite animation](../assets/workflows/animation-sheet.json) | Set the sheet path, columns, rows, FPS and target size. |
 | Two versions | [Compare two animations](../assets/workflows/animation-compare.json) | Point each image at a sheet. The sample aligns the second copy of the same sheet. For a direct A/B check connect Candidate frames straight to Compare frames. |
+| Several sizes or filters | [Comparison grid](../assets/workflows/comparison-grid.json) | Choose a few poses in **Pick frames**. Compare the same poses at two sizes with nearest and Lanczos sampling. |
 | A folder | [Animation from individual frames](../assets/workflows/animation-directory.json) | Select your folder, file filter and column count. |
 
 Use **Run to here** to inspect a stage in isolation. To see the animation,
@@ -28,6 +29,8 @@ for the last command to avoid replacing an existing file.
 .venv/bin/aigen workflow run --input animation.json
 .venv/bin/aigen workflow run --input animation.json --save fit=loop.apng --save inspect=bounds.json
 .venv/bin/aigen workflow run --input assets/workflows/animation-compare.json
+.venv/bin/aigen workflow run --input assets/workflows/comparison-grid.json \
+  --save grid=grid.png --save grid=grid.json
 .venv/bin/aigen workflow run --input assets/workflows/animation-directory.json \
   --input-dir assets/workflows/animation-input --target pack --output-dir out
 ```
@@ -184,6 +187,20 @@ the main colors of the first animation and what they are here. `color` is how
 far they are apart on average: around 2 is hard to see, 10 is a different
 shade. `names` has a line per animation, with the number of its first frame
 when that is not 1: `kick 3`.
+
+**Comparison grid** puts one connection in each cell, from left to right
+and then down. A connection can carry a single image, a directory or a
+sequence. All frames from that connection stay together in display order.
+Enter one name per line in `row_labels` and `column_labels`. Leave either
+axis blank to number it automatically. Leaving both blank gives one row.
+The inputs must fill the grid exactly.
+
+Use `scale=1` for actual pixels or an integer up to 8 to magnify every cell
+by the same factor with nearest-neighbor sampling. Each row aligns the
+bottom edges of the frames by default. Choose `pivot=center` for objects
+that rotate in place. The JSON report lists the original size of each
+frame and its rectangle in the PNG. Changing playback timing alone reuses
+the grid.
 
 **Check footing** moves a figure over a floor, `speed` pixels per tick, the way
 the game does. The marks on the floor are 10 pixels apart. Gold is under the

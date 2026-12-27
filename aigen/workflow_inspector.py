@@ -23,7 +23,7 @@ from aigen.workflow_graph import (
     AnimeGenI2VNode,
     FramePostprocessNode,
     ImagesToFramesNode, InspectSpriteSheetNode, SplitSpriteSheetNode, FitFramesNode,
-    PackSpriteSheetNode, InspectFramesNode, CompareFramesNode, CheckFootingNode, CompareAnimationsNode,
+    PackSpriteSheetNode, InspectFramesNode, CompareFramesNode, CheckFootingNode, CompareAnimationsNode, ComparisonGridNode,
     CutOutFramesNode, ScaleFramesNode, TurnFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
     ApplyPaletteNode, OverlayPartNode, TrimFramesNode, PickFramesNode, TimeFramesNode, ExportFramesNode,
     ImageEditNode,
@@ -149,7 +149,8 @@ class WorkflowInspector(VerticalScroll):
         rows = {
             name: PropertyRow(node_id=node.id, field_name=name, label=_field_label(name),
                               value=getattr(node.config, name), annotation=type(node.config).model_fields[name].annotation,
-                              multiline=name in {"prompt", "negative_prompt", "offsets", "placements", "turns", "names"}, visible=name in visible,
+                              multiline=name in {"prompt", "negative_prompt", "offsets", "placements", "turns",
+                                                 "names", "row_labels", "column_labels"}, visible=name in visible,
                               browse=name == "path", options=node_property_options(node, name),
                               placeholder=_field_placeholder(node, name))
             for name in fields
@@ -425,6 +426,11 @@ def node_description(node: WorkflowNode) -> str:
         return "Turn single frames around their middle. One line per frame: number angle, in degrees counterclockwise. All frames get one size that holds the figure at any angle. Turn at full size, before Scale frames. To turn one drawing in steps, repeat it first with Pick frames, such as 1 1 1 1."
     if isinstance(node, CheckFootingNode):
         return "Move the figure over a floor as the game does, Speed pixels per tick, and see whether the standing foot stays at its mark. Gold shows that foot. The report has how far it slides in each frame, and how many ticks each frame needs to let it stand still. Give the frames their ticks with Time frames, at the same FPS. Use it after scaling, with the feet at the bottom edge. Base rows are the rows of a foot that touch the floor. A negative speed goes to the left."
+    if isinstance(node, ComparisonGridNode):
+        return ("Connect one picture, directory or frame sequence per cell, left to right and then down. "
+                "Enter one label per line on each axis. A blank axis is numbered automatically. "
+                "Leave both blank for one row. Scale enlarges every pixel equally. "
+                "Pivot lines up the bottoms or centers of all frames in a row.")
     if isinstance(node, CompareAnimationsNode):
         return "See all connected animations below each other, on one floor and around their pivot. The report compares their main colors with those of the first animation: around 2 is hard to see, 10 is a different shade. Names has a line per animation: its name, and the number of its first frame if that is not 1. Animations come in connection order."
     if isinstance(node, NudgeFramesNode):

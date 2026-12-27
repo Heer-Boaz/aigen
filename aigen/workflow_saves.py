@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from aigen.artifact_actions import atomic_export, export_artifact
 from aigen.frame_export import export_frame_sequence
-from aigen.image_io import frame_size, open_image, oriented_image_size, resampling_pixels
+from aigen.image_io import frame_size, open_image, resampling_pixels
 from aigen.manifest_io import atomic_write_json
 from aigen.workflow_artifacts import (
     ImageArtifact, ImageBatchArtifact, ImageSequenceArtifact, MaskArtifact, VideoArtifact,
@@ -124,11 +124,7 @@ def frames_overview(files: Mapping[str, Path], *, checksums: Sequence[str | None
     # Keep one decoded source beside the fixed-size overview. Raw image batches may have EXIF orientation.
     width = height = 0
     for file in files.values():
-        if upright:
-            w, h = frame_size(file)
-        else:
-            with Image.open(file) as header:
-                w, h = oriented_image_size(header)
+        w, h = frame_size(file, upright=upright)
         width, height = max(width, w), max(height, h)
     label, gap = 12, 4
     best = 0.0, 1

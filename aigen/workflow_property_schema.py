@@ -39,6 +39,7 @@ PRIMARY_FIELDS = {
     NodeKind.COMPARE_FRAMES: ('pairing', 'view', 'columns', 'tile_size', 'tolerance'),
     NodeKind.CHECK_FOOTING: ('speed', 'fps', 'base_rows'),
     NodeKind.COMPARE_ANIMATIONS: ('names', 'width', 'scale', 'colors', 'pivot'),
+    NodeKind.COMPARISON_GRID: ('row_labels', 'column_labels', 'scale', 'pivot'),
     NodeKind.SCALE_FRAMES: ('factor', 'mirror', 'keep_pivot', 'pivot', 'sharpen', 'threshold'),
     NodeKind.CUT_OUT_FRAMES: ('grow', 'min_area'),
     NodeKind.TURN_FRAMES: ('turns',),

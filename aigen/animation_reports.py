@@ -10,9 +10,9 @@ from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage
 
 from aigen.frame_finishing import pivot_point
-from aigen.image_io import open_image
+from aigen.image_io import frame_size, open_image, resampling_pixels
 from aigen.media_timing import FrameTimeline
-from aigen.workflow_graph import CheckFootingConfig, CompareAnimationsConfig
+from aigen.workflow_graph import CheckFootingConfig, CompareAnimationsConfig, ComparisonGridConfig
 
 
 _BACKGROUND = "#101725"
@@ -28,6 +28,70 @@ _CORAL = "#ff9287"
 def _read(path: Path) -> Image.Image:
     with open_image(path) as source:
         return source.convert("RGBA")
+
+
+def comparison_grid(cells: Sequence[tuple[Sequence[str], bool]], config: ComparisonGridConfig) -> tuple[Image.Image, dict]:
+    """Keep one pixel scale across the grid. A sequence occupies one cell in connection order."""
+    rows, columns = config.labels
+    if not columns:
+        columns = [str(i + 1) for i in range(len(cells) // (len(rows) or 1))]
+    if not rows:
+        rows = [str(i + 1) for i in range(len(cells) // len(columns))]
+    scale = config.scale
+    font = ImageFont.load_default(size=14 if scale == 1 else 18)
+    padding, gap, header = 10, 5, 40
+    spacing = 2 * scale
+    zoom = f"{scale}x"
+    side = max(font.getbbox(name)[2] for name in [zoom, *rows]) + 3 * padding
+    widths = [font.getbbox(name)[2] for name in columns]
+    heights = [font.size] * len(rows)
+    # Measure before allocating the canvas. Only one decoded frame needs to be live at a time.
+    spans = []
+    for index, (paths, upright) in enumerate(cells):
+        row, col = divmod(index, len(columns))
+        span = (len(paths) - 1) * spacing
+        for path in paths:
+            w, h = frame_size(path, upright=upright)
+            span += w * scale
+            heights[row] = max(heights[row], h * scale)
+        spans.append(span)
+        widths[col] = max(widths[col], span)
+
+    stride = 2 * padding + gap
+    canvas = Image.new("RGB", (side + sum(widths) + stride * len(columns),
+                               header + sum(heights) + stride * len(rows)), _BACKGROUND)
+    draw = ImageDraw.Draw(canvas)
+    draw.font = font
+    draw.text((side // 2, header // 2), zoom, fill=_GOLD, anchor="mm")
+    records = []
+    top = header
+    for row, height in enumerate(heights):
+        y = top + padding
+        baseline = y + pivot_point((0, height), config.pivot)[1]
+        draw.text((side // 2, y + height // 2), rows[row], fill=_CYAN, anchor="mm")
+        left = side
+        for col, width in enumerate(widths):
+            middle = left + padding + width // 2
+            if row == 0:
+                draw.text((middle, header // 2), columns[col], fill=_INK, anchor="mm")
+            draw.rectangle((left, top, left + width + 2 * padding - 1, y + height + padding - 1), fill="#889db4")
+            index = row * len(columns) + col
+            x = middle - spans[index] // 2
+            frames = []
+            paths, _ = cells[index]
+            for path in paths:
+                with open_image(Path(path)) as source:
+                    frame = resampling_pixels(source)
+                    if scale > 1:
+                        frame = frame.resize((frame.width * scale, frame.height * scale), Image.Resampling.NEAREST)
+                    level = baseline - pivot_point(frame.size, config.pivot)[1]
+                    canvas.paste(frame, (x, level), frame if frame.mode == "RGBA" else None)
+                    frames.append({"size": source.size, "box": (x, level, x + frame.width, level + frame.height)})
+                    x += frame.width + spacing
+            records.append({"row": row + 1, "column": col + 1, "frames": frames})
+            left += width + stride
+        top += height + stride
+    return canvas, {"rows": rows, "columns": columns, "scale": scale, "pivot": config.pivot, "cells": records}
 
 
 @dataclass(frozen=True)

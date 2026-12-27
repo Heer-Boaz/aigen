@@ -9,19 +9,19 @@ from PIL import Image
 
 from aigen.animation_frames import fit_frames
 from aigen.background_removal import cut_out_frames
-from aigen.animation_reports import check_footing, compare_animations
+from aigen.animation_reports import check_footing, compare_animations, comparison_grid
 from aigen.frame_reports import compare_frames, inspect_frames, inspect_sprite_sheet
 from aigen.image_io import open_image
 from aigen.media_timing import FrameTimeline
 from aigen.progress import StatusReporter
 from aigen.sprite_sheets import pack_sprite_sheet, split_sprite_sheet
 from aigen.workflow_artifacts import (
-    ImageArtifact, ImageBatchArtifact, ImageSequenceArtifact, WorkflowArtifact, one_artifact,
+    ImageArtifact, ImageBatchArtifact, ImageSequenceArtifact, WorkflowArtifact, image_paths, one_artifact,
 )
 from aigen.workflow_cache import GeneratedNodeOutput
 from aigen.workflow_graph import (
     AnimationNode, ArtifactType, CheckFootingNode, CompareAnimationsNode, CompareFramesNode, CutOutFramesNode, FitFramesNode,
-    ImagesToFramesNode,
+    ComparisonGridNode, ImagesToFramesNode,
     InspectFramesNode, InspectSpriteSheetNode, PackSpriteSheetNode, SplitSpriteSheetNode,
 )
 
@@ -76,6 +76,10 @@ def execute_animation_node(
                 return _save_frames(split_sprite_sheet(sheet, config), staging, count=count, fps=config.fps, progress=progress)
             progress.phase(node.title)
             result, report = inspect_sprite_sheet(sheet, node.config)
+    elif isinstance(node, ComparisonGridNode):
+        progress.phase(node.title)
+        cells = [(image_paths(item), isinstance(item, ImageSequenceArtifact)) for item in inputs["images"]]
+        result, report = comparison_grid(cells, node.config)
     elif isinstance(node, CompareAnimationsNode):
         progress.phase(node.title)
         result, report = compare_animations([tuple(map(Path, sequence.paths)) for sequence in inputs["images"]], node.config)

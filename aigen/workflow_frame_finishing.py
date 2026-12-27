@@ -18,7 +18,7 @@ from aigen.frame_finishing import (
 from aigen.image_io import frame_size, open_image
 from aigen.media_timing import FrameTimeline
 from aigen.sprite_sheets import parse_areas
-from aigen.workflow_artifacts import ImageArtifact, ImageSequenceArtifact, WorkflowArtifact, one_artifact
+from aigen.workflow_artifacts import ImageSequenceArtifact, WorkflowArtifact, image_paths, one_artifact
 from aigen.workflow_cache import GeneratedNodeOutput
 from aigen.workflow_graph import (
     ApplyPaletteNode, ArtifactType, ExportFramesConfig, MakePaletteNode, MatchFrameColorsNode,
@@ -120,7 +120,7 @@ def finish_frames(
     node: WorkflowNode, inputs: Mapping[str, Sequence[WorkflowArtifact]], staging: Path,
 ) -> dict[str, GeneratedNodeOutput]:
     if isinstance(node, MakePaletteNode):
-        pixels = (_load(path) for artifact in inputs["images"] for path in _paths(artifact))
+        pixels = (_load(path) for artifact in inputs["images"] for path in image_paths(artifact))
         output = staging / "palette.png"
         make_palette(pixels, node.config.colors, node.config.bits).save(output)
         return {"image": GeneratedNodeOutput(ArtifactType.IMAGE, (output,))}
@@ -209,16 +209,8 @@ def finish_frames(
     return {"images": GeneratedNodeOutput(ArtifactType.IMAGE_SEQUENCE, tuple(outputs))}
 
 
-def _paths(artifact: WorkflowArtifact) -> tuple[str, ...]:
-    if isinstance(artifact, ImageSequenceArtifact):
-        return artifact.paths
-    if isinstance(artifact, ImageArtifact):
-        return (artifact.path,)
-    return tuple(image.path for image in artifact.images.values())
-
-
 def _one_path(inputs: Mapping[str, Sequence[WorkflowArtifact]], port: str) -> str:
-    paths = [path for artifact in inputs[port] for path in _paths(artifact)]
+    paths = [path for artifact in inputs[port] for path in image_paths(artifact)]
     if len(paths) != 1:
         raise ValueError(f"The {port} is one picture, not {len(paths)} frames. Choose one with Pick frames")
     return paths[0]
