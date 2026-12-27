@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import get_args
 
 from aigen.generation.image_upscale import (
     DEFAULT_UPSCALE_MODEL,
@@ -11,6 +12,7 @@ from aigen.generation.vosr_backend import (
     VOSR_MODEL_NAME,
     VOSR_POSTPROCESS_NAME,
 )
+from aigen.generation.xpixel import XPIXEL_DEFAULTS, XPIXEL_MODEL, XPIXEL_OUTLINES, Transparency
 from aigen.image_tui_model import DropdownOption, FormField
 
 
@@ -33,13 +35,14 @@ WU_PIXELIZATION_MODEL = "wu-pixelization"
 PIXEL_ART_FIXER_MODEL = "pixel-art-fixer"
 
 UPSCALE_MODELS = (VOSR_MODEL, *upscale_model_names())
-DOWNSCALE_MODELS = (WU_PIXELIZATION_MODEL, PIXEL_ART_FIXER_MODEL)
+DOWNSCALE_MODELS = (WU_PIXELIZATION_MODEL, XPIXEL_MODEL, PIXEL_ART_FIXER_MODEL)
 POSTPROCESS_MODEL_LABELS = {
     VOSR_MODEL: VOSR_MODEL_NAME,
     "illustrationjanai-dat2": "IllustrationJaNai DAT2",
     "illustrationjanai-esrgan": "IllustrationJaNai ESRGAN",
     "animesharp-x4": "AnimeSharp x4",
     WU_PIXELIZATION_MODEL: "Wu Pixelization",
+    XPIXEL_MODEL: "XPixel (FLUX.2 Klein 4B)",
     PIXEL_ART_FIXER_MODEL: "Pixel Art Fixer",
 }
 
@@ -58,6 +61,10 @@ class PostprocessForm:
             ),
             "long_side": FormField("long_side", "Long side", "2048"),
             "cell_size": FormField("cell_size", "Cell size", "16"),
+            "pixel_size": FormField("pixel_size", "Long side (12 to 96)", str(XPIXEL_DEFAULTS.long_side)),
+            "outline": FormField("outline", "Outline", str(XPIXEL_DEFAULTS.outline)),
+            "transparency": FormField("transparency", "Transparency", XPIXEL_DEFAULTS.transparency),
+            "seed": FormField("seed", "Seed", str(XPIXEL_DEFAULTS.seed)),
             "mode": FormField("mode", "Detection mode", "full"),
             "low_memory": FormField("low_memory", "Low memory", "false"),
             "force_step": FormField("force_step", "Force cell size", ""),
@@ -102,6 +109,10 @@ class PostprocessForm:
                 DropdownOption(POSTPROCESS_MODEL_LABELS[model], model)
                 for model in models
             )
+        if field.name == "outline":
+            return tuple(DropdownOption(f"{level} - {label}", str(level)) for level, label in XPIXEL_OUTLINES.items())
+        if field.name == "transparency":
+            return tuple(DropdownOption(mode, mode) for mode in get_args(Transparency))
         if field.name == "mode":
             return (
                 DropdownOption("Full", "full"),
@@ -189,6 +200,14 @@ class PostprocessForm:
                     self._fields["cell_size"].value.strip(),
                 )
             )
+        elif model == XPIXEL_MODEL:
+            command.extend((
+                "pixel-art-xpixel", "--input", input_path, "--output", output,
+                "--long-side", self._fields["pixel_size"].value.strip(),
+                "--outline", self._fields["outline"].value,
+                "--transparency", self._fields["transparency"].value,
+                "--seed", self._fields["seed"].value.strip(),
+            ))
         elif model == PIXEL_ART_FIXER_MODEL:
             command.extend(
                 (
@@ -223,6 +242,8 @@ class PostprocessForm:
             names.append("long_side")
         elif model == WU_PIXELIZATION_MODEL:
             names.append("cell_size")
+        elif model == XPIXEL_MODEL:
+            names.extend(("pixel_size", "outline", "transparency", "seed"))
         elif model == PIXEL_ART_FIXER_MODEL:
             names.extend(("mode", "low_memory", "force_step"))
         else:

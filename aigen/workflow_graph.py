@@ -10,6 +10,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from aigen.generation.xpixel import XPixelSettings
+
 
 _STABLE_ID_PATTERN = r"^[A-Za-z][A-Za-z0-9_-]*$"
 StableId: TypeAlias = Annotated[
@@ -265,6 +267,11 @@ class WuPixelizationConfig(WorkflowModel):
     cell_size: int = Field(gt=0)
 
 
+class XPixelConfig(XPixelSettings):
+    model: Literal["xpixel-flux2"] = "xpixel-flux2"
+    seed_mode: Literal["fixed", "random"] = "fixed"
+
+
 class PixelArtFixerConfig(WorkflowModel):
     model: Literal["pixel-art-fixer"] = "pixel-art-fixer"
     mode: Literal["full", "fast"]
@@ -276,6 +283,7 @@ ImagePostprocessConfig: TypeAlias = Annotated[
     VosrPostprocessConfig
     | IllustrationUpscaleConfig
     | WuPixelizationConfig
+    | XPixelConfig
     | PixelArtFixerConfig,
     Field(discriminator="model"),
 ]

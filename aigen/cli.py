@@ -41,6 +41,7 @@ from aigen.wu_pixelization_commands import (
     run_wu_pixelization_command,
 )
 from aigen.workflow_commands import add_workflow_commands, run_workflow_command
+from aigen.xpixel_commands import add_xpixel_command, run_xpixel_command
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -67,6 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_video_postprocess_commands(subparsers)
     add_workflow_commands(subparsers)
     add_wu_pixelization_command(subparsers)
+    add_xpixel_command(subparsers)
     return parser
 
 
@@ -133,6 +135,8 @@ def _run_command_with_progress(args: argparse.Namespace, progress: StatusReporte
             sys.stderr,
             progress=progress,
         )
+    if args.command == "pixel-art-xpixel":
+        return run_xpixel_command(args, sys.stdout, sys.stderr, progress=progress)
     if args.command == "pixel-art-wu":
         return run_wu_pixelization_command(
             args,

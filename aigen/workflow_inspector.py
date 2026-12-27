@@ -10,6 +10,7 @@ from aigen.generation.animegen_i2v import (
     ANIMEGEN_PRECISIONS,
     ANIMEGEN_SAMPLINGS,
 )
+from aigen.generation.xpixel import XPIXEL_OUTLINES
 from aigen.generation.image_batch_postprocess import (
     image_batch_postprocess_model_names,
 )
@@ -22,6 +23,7 @@ from aigen.workflow_property_schema import primary_fields
 from aigen.workflow_graph import (
     AnimeGenI2VNode,
     FramePostprocessNode,
+    XPixelConfig,
     ImagesToFramesNode, InspectSpriteSheetNode, SplitSpriteSheetNode, FitFramesNode,
     PackSpriteSheetNode, InspectFramesNode, CompareFramesNode, CheckFootingNode, CompareAnimationsNode, ComparisonGridNode,
     CutOutFramesNode, ScaleFramesNode, TurnFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
@@ -337,6 +339,8 @@ def node_property_options(
     elif isinstance(node, (ImagePostprocessNode, FramePostprocessNode)):
         if field_name == "model":
             values = image_batch_postprocess_model_names()
+        elif field_name == "outline":
+            return tuple((f"{level} - {label}", level) for level, label in XPIXEL_OUTLINES.items())
     elif isinstance(node, AnimeGenI2VNode):
         if field_name == "sampling":
             values = ANIMEGEN_SAMPLINGS
@@ -406,6 +410,11 @@ def _visible_config_fields(node: WorkflowNode) -> tuple[str, ...]:
     return tuple(field for field in fields if field not in hidden)
 
 def node_description(node: WorkflowNode) -> str:
+    if isinstance(node.config, XPixelConfig):
+        return ("XPixel draws a new pixel grid. Long side requests 12 to 96 pixels. "
+                "The model rounds the grid and limits its area. See Results for actual sizes. "
+                "Auto follows input transparency. Source keeps the input silhouette, rgba generates a mask "
+                "and rgb gives an opaque image. One seed applies to all frames.")
     if isinstance(node, ImagesToFramesNode):
         return "Combine images in connection order at the selected FPS. Each directory contributes its files in filename order."
     if isinstance(node, InspectSpriteSheetNode):

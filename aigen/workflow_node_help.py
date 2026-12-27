@@ -4,9 +4,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Literal, get_args, get_origin
 
-from aigen.workflow_graph import NodeKind, PortDefinition, WorkflowNode, node_definition
+from aigen.generation.image_batch_postprocess import image_batch_postprocess_model_names
+from aigen.workflow_graph import (
+    FramePostprocessNode, ImagePostprocessNode, NodeKind, PortDefinition, WorkflowNode, node_definition,
+)
 from aigen.workflow_inspector import node_description, node_property_options
-from aigen.workflow_templates import create_workflow_node
+from aigen.workflow_templates import create_workflow_node, postprocess_config_for_model
 
 
 def describe_nodes(kinds: Sequence[str]) -> str:
@@ -33,10 +36,27 @@ def _describe(node: WorkflowNode) -> str:
         if ports:
             lines.append(f"  {title}")
             lines += [f"    {_port_name(port) if ports is definition.inputs else port.name}: {' or '.join(port.artifact_types)}" for port in ports]
-    fields = type(node.config).model_fields
-    if fields:
+    if isinstance(node, (ImagePostprocessNode, FramePostprocessNode)):
+        # Show the fields of each variant once, including models that share a schema.
+        variants = {}
+        for model in image_batch_postprocess_model_names():
+            config = postprocess_config_for_model(model)
+            variants.setdefault(type(config), []).append(config)
+        for configs in variants.values():
+            variant = node.model_copy(update={"config": configs[0]})
+            lines.append("  model = " + " or ".join(repr(config.model) for config in configs))
+            lines.extend(_settings(variant, skip_model=True))
+    elif type(node.config).model_fields:
         lines.append("  settings")
-    for name, field in fields.items():
+        lines.extend(_settings(node))
+    return "\n".join(lines)
+
+
+def _settings(node: WorkflowNode, *, skip_model: bool = False) -> list[str]:
+    lines = []
+    for name, field in type(node.config).model_fields.items():
+        if skip_model and name == "model":
+            continue
         value = getattr(node.config, name)
         options = node_property_options(node, name)
         if options is not None:
@@ -46,4 +66,4 @@ def _describe(node: WorkflowNode) -> str:
         else:
             choices = []
         lines.append(f"    {name} = {value!r}" + (f"  ({', '.join(map(str, choices))})" if choices else ""))
-    return "\n".join(lines)
+    return lines

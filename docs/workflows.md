@@ -325,6 +325,26 @@ flow.add("frame-postprocess", "reduce", images=frames, model="wu-pixelization", 
 .venv/bin/aigen workflow run --input poses.json --set reduce.cell_size=4 --set reduce.model=wu-pixelization
 ```
 
+For [XPixel](animation.md#pixel-art-with-xpixel) the same nodes accept
+`long_side`, `outline`, `transparency`, `seed_mode` and `seed`.
+Ready image and sequence nodes share a model load across different
+settings. Each node retains its own cache entry and result. An image
+directory uses a single session for all its uncached files.
+
+```python
+flow.add("frame-postprocess", "reduce", images=frames, model="xpixel-flux2",
+         long_side=64, outline=3, transparency="source", seed=42)
+```
+
+Run `.venv/bin/aigen workflow nodes frame-postprocess` for the defaults
+of each model. To process an ordered batch directly, choose a new directory.
+
+```bash
+.venv/bin/aigen image-postprocess-batch --input one.png --input two.png \
+  --model xpixel-flux2 --long-side 64 --outline 3 --seed 42 \
+  --transparency source --output-dir runs/pixel-frames
+```
+
 ## Image transforms and folder processing
 
 Use **+ Node** to insert any of these operations. Each produces an `image` output.

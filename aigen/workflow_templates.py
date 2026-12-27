@@ -31,6 +31,7 @@ from aigen.generation.image_edit import (
     IMAGE_EDIT_BACKENDS,
     image_edit_backend_settings,
 )
+from aigen.generation.xpixel import XPIXEL_MODEL
 from aigen.workflow_graph import (
     ResizeNode,
     ColorTransferNode,
@@ -66,6 +67,7 @@ from aigen.workflow_graph import (
     WorkflowGraph,
     WorkflowNode,
     WuPixelizationConfig,
+    XPixelConfig,
     node_definition,
     VideoSourceNode, AudioSourceNode, PositionedKeyframeNode, Ltx23Node, Ltx23Config,
     HunyuanI2VNode, AssembleVideoNode,
@@ -218,6 +220,8 @@ def default_animegen_config() -> AnimeGenI2VConfig:
 
 
 def postprocess_config_for_model(model: str) -> ImagePostprocessConfig:
+    if model == XPIXEL_MODEL:
+        return XPixelConfig()
     if model == VOSR_POSTPROCESS_NAME:
         return default_postprocess_config()
     if model in upscale_model_names():

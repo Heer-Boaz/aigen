@@ -16,6 +16,7 @@ from aigen.generation.image_edit import (
     USO_FLUX1_BACKEND,
 )
 from aigen.model_artifacts import ModelArtifactComponent, model_artifact_stat_revision
+from aigen.generation.xpixel import XPIXEL_MODEL, xpixel_components
 from aigen.media_timing import ffmpeg_runtime_revision, media_runtime_revision
 from aigen.workflow_cache import NodeExecutionProvenance, RevisionedComponent
 from aigen.workflow_graph import (
@@ -324,6 +325,16 @@ def _postprocess_provenance(model: str) -> NodeExecutionProvenance:
             *(_component(f"VOSR {name}", _path_inventory_revision(path)) for name, path in (
                 ("checkpoint", VOSR_CHECKPOINT), ("VAE", VOSR_VAE), ("DINOv2", VOSR_DINOV2_WEIGHTS),
             )),
+        )
+    elif model == XPIXEL_MODEL:
+        from aigen.runtime_provenance import build_python_runtime_provenance
+
+        implementation_name = "image-postprocess-batch/xpixel"
+        parts = xpixel_components()
+        runtime = build_python_runtime_provenance(("torch", "diffusers", "numpy", "pillow", "safetensors"))
+        models = (
+            *(_component(part.name, model_artifact_stat_revision(part)) for part in parts),
+            _component("XPixel runtime", str(runtime["fingerprint"])),
         )
     elif model == "wu-pixelization":
         implementation_revision = f"{IMAGE_POSTPROCESS_BATCH_REVISION}/alpha-1"

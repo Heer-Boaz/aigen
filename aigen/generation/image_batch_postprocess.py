@@ -26,6 +26,7 @@ from aigen.generation.vosr_backend import (
     VosrBackendError,
     upscale_files_with_vosr,
 )
+from aigen.generation.xpixel import XPIXEL_DEFAULTS, XPIXEL_MODEL, Transparency, XPixelSettings, XPixelizer
 from aigen.progress import StatusReporter
 
 
@@ -45,6 +46,7 @@ def image_batch_postprocess_model_names() -> tuple[str, ...]:
         VOSR_POSTPROCESS_NAME,
         *upscale_model_names(),
         WU_PIXELIZATION_MODEL,
+        XPIXEL_MODEL,
         PIXEL_ART_FIXER_MODEL,
     )
 
@@ -98,6 +100,8 @@ def postprocess_image_batch(
     align_method: str = VOSR_DEFAULT_ALIGN_METHOD,
     tile_size: int = VOSR_DEFAULT_TILE_SIZE,
     seed: int = VOSR_DEFAULT_SEED,
+    outline: int = XPIXEL_DEFAULTS.outline,
+    transparency: Transparency = XPIXEL_DEFAULTS.transparency,
     cell_size: int = IMAGE_BATCH_DEFAULT_CELL_SIZE,
     mode: str = IMAGE_BATCH_DEFAULT_FIXER_MODE,
     low_memory: bool = IMAGE_BATCH_DEFAULT_LOW_MEMORY,
@@ -106,11 +110,12 @@ def postprocess_image_batch(
     inputs = tuple(path.expanduser().resolve(strict=True) for path in input_paths)
     if not inputs:
         raise ImageBatchPostprocessError("image batch is empty")
-    names = (
-        tuple(output_names)
-        if output_names is not None
-        else tuple(path.name for path in inputs)
-    )
+    if output_names is not None:
+        names = tuple(output_names)
+    elif model == XPIXEL_MODEL:
+        names = tuple(path.with_suffix(".png").name for path in inputs)
+    else:
+        names = tuple(path.name for path in inputs)
     if len(names) != len(inputs):
         raise ImageBatchPostprocessError(
             "output filename count does not match the image batch"
@@ -123,6 +128,8 @@ def postprocess_image_batch(
         raise ImageBatchPostprocessError(
             "image batch contains duplicate output filenames"
         )
+    if model == XPIXEL_MODEL and any(not name.lower().endswith(".png") for name in names):
+        raise ImageBatchPostprocessError("XPixel output files must have a .png extension")
     resolved_output_dir = output_dir.expanduser().resolve()
     if resolved_output_dir.exists():
         raise ImageBatchPostprocessError(
@@ -152,6 +159,8 @@ def postprocess_image_batch(
             align_method=align_method,
             tile_size=tile_size,
             seed=seed,
+            outline=outline,
+            transparency=transparency,
             cell_size=cell_size,
             mode=mode,
             low_memory=low_memory,
@@ -196,6 +205,8 @@ def _run_batch(
     align_method: str,
     tile_size: int,
     seed: int,
+    outline: int,
+    transparency: Transparency,
     cell_size: int,
     mode: str,
     low_memory: bool,
@@ -244,6 +255,18 @@ def _run_batch(
             }
             for result in results
         )
+
+    if model == XPIXEL_MODEL:
+        try:
+            settings = XPixelSettings(
+                long_side=XPIXEL_DEFAULTS.long_side if long_side is None else long_side,
+                outline=outline, transparency=transparency, seed=seed,
+            )
+            progress.begin(len(inputs), "Load XPixel")
+            with XPixelizer() as pixelizer:
+                return pixelizer.pixelize_files(inputs, staged_outputs, settings, progress)
+        except (RuntimeError, ValueError, OSError) as error:
+            raise ImageBatchPostprocessError(str(error)) from error
 
     if model == WU_PIXELIZATION_MODEL:
         from aigen.generation.wu_pixelization import (

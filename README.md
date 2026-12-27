@@ -164,6 +164,27 @@ Raw one-shot generation commands are separate experimentation utilities, not
 part of the character-keyframe workflow. The optional HunyuanVideo command
 above is likewise a separate I2V utility.
 
+## Optional XPixel sprite conversion
+
+After the standard setup, install [XPixel](https://github.com/rhinoc/xpixel-flux2)
+on a CUDA machine with `scripts/install_xpixel.sh`. This installs the pinned
+PyTorch implementation in `.venv` and downloads the
+[adapter and prompt cache](https://huggingface.co/rhinoc/xpixel-flux2)
+and the FLUX.2 Klein 4B transformer and VAE. The installed model runs offline.
+Wu remains available independently.
+
+Try the [outline and transparency example](assets/workflows/xpixel.json).
+
+```bash
+.venv/bin/aigen workflow run --input assets/workflows/xpixel.json --save grid=xpixel.png
+.venv/bin/aigen pixel-art-xpixel --input drawing.png --output sprite.png \
+  --long-side 64 --outline 3 --seed 42 --transparency source
+```
+
+In the editor choose **Image postprocess** or **Frame postprocess** and
+select `xpixel-flux2`. See [sprite size and transparency](docs/animation.md#pixel-art-with-xpixel)
+for preserving the silhouette, controlling seeds and getting an exact canvas.
+
 ## Paired pix2pix training
 
 `pix2pix` is a separate supervised pixel-art translation route built around a

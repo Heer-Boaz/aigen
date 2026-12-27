@@ -6,7 +6,7 @@ on **Check cutting order** to see a numbered map of the poses. Open it on
 **Split frames** to inspect the input motion, then on **Align and scale**
 to see the corrected sequence. The last three nodes produce an annotated
 overview, a clean transparent sheet and a comparison of every transition.
-The examples run locally without model downloads.
+The basic cutting and comparison examples run locally without model downloads.
 
 ## Try it with your own images
 
@@ -15,6 +15,7 @@ The examples run locally without model downloads.
 | A sheet | [Sprite animation](../assets/workflows/animation-sheet.json) | Set the sheet path, columns, rows, FPS and target size. |
 | Two versions | [Compare two animations](../assets/workflows/animation-compare.json) | Point each image at a sheet. The sample aligns the second copy of the same sheet. For a direct A/B check connect Candidate frames straight to Compare frames. |
 | Several sizes or filters | [Comparison grid](../assets/workflows/comparison-grid.json) | Choose a few poses in **Pick frames**. Compare the same poses at two sizes with nearest and Lanczos sampling. |
+| A drawing or frames to pixelize | [XPixel outlines and transparency](../assets/workflows/xpixel.json) | Requires the optional [XPixel installation](../README.md#optional-xpixel-sprite-conversion). Compare the input with two outlines and a preserved silhouette. |
 | A folder | [Animation from individual frames](../assets/workflows/animation-directory.json) | Select your folder, file filter and column count. |
 
 Use **Run to here** to inspect a stage in isolation. To see the animation,
@@ -37,6 +38,37 @@ for the last command to avoid replacing an existing file.
 
 Individual image paths resolve from the project root. Directory paths in a
 document resolve from its own folder. The CLI overrides leave the graph intact.
+
+## Pixel art with XPixel
+
+Select `xpixel-flux2` under **Frame postprocess**. For a sprite sheet,
+split it first. Align the frames with **Fit frames** to give the model the
+same canvas and pivot throughout the sequence. A narrow canvas often works
+well for a standing figure. Leave room for the widest pose.
+
+| Setting | Effect |
+| --- | --- |
+| Long side | Request 12 to 96 pixels. Results shows the actual dimensions of the model grid. |
+| Outline | 1 gives soft shading, 2 a thin edge and 3 a strong dark contour. |
+| Seed | Use a fixed number to compare settings. Random draws one seed for the entire sequence and records it in Results. |
+| Transparency | `auto` follows the input. `rgba` asks the model for a mask. `rgb` gives an opaque image. `source` uses the input alpha with the generated colors. |
+
+If a generated mask loses parts of the figure, try `source` with an
+already transparent input. The original alpha is area-averaged down to
+the output grid and thresholded at 128. This preserves the silhouette.
+It can reveal background colors where the model moved an edge. A drawing
+with a solid background needs **Cut out frames** before this step.
+
+Above 24 pixels XPixel rounds the dimensions to even values and limits
+the grid to 6,144 pixels. A square request of 80 can give 78 × 78.
+For a tall sprite, prepare a 608 × 640 canvas and request 80. The model
+returns 76 × 80. A second **Fit frames** with `anchor=canvas`,
+`resample=nearest` and size 80 × 80 centers it with two clear columns on
+each side. Use **Make palette** and **Apply palette** afterwards if all
+frames must share one set of indexed colors.
+
+Inspect the motion before exporting. A shared seed keeps the noise
+reproducible, but each frame is still drawn independently.
 
 ## Play and export
 

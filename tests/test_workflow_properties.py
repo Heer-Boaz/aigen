@@ -147,6 +147,22 @@ class WorkflowPropertyBufferTests(unittest.TestCase):
 
 
 class WorkflowPropertyUITests(unittest.IsolatedAsyncioTestCase):
+    async def test_xpixel_settings_are_editable_after_switching_from_wu(self):
+        flow = Flow("Outline")
+        flow.add("frame-postprocess", "pixels", model="wu-pixelization")
+        with TemporaryDirectory() as folder:
+            async with open_editor(flow.document, Path(folder)) as (app, editor, pilot, path):
+                await select_node(app, editor, pilot, "pixels")
+                for name, value in (("model", "xpixel-flux2"), ("outline", 2), ("transparency", "source")):
+                    property_widget(editor, PropertySelect, name).value = value
+                    await pilot.pause()
+                property_widget(editor, PropertyInput, "seed").value = "71"
+                await pilot.press("ctrl+s")
+                await pilot.pause()
+                config = load_workflow_document(path).node("pixels").config
+                self.assertEqual((config.long_side, config.outline, config.transparency, config.seed),
+                                 (64, 2, "source", 71))
+
     async def test_switch_postprocess_model_and_save_the_new_properties(self):
         graph = WorkflowGraph(name="Switch postprocess", nodes=(custom_nodes()[-1],))
         with TemporaryDirectory() as folder:

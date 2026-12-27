@@ -3,6 +3,9 @@ from aigen.workflow_graph import NodeKind, WorkflowNode
 
 # Primary fields reflect each node's task. Remaining model fields stay editable
 # in Advanced; backend relevance is independently owned by the inspector.
+_POSTPROCESS_FIELDS = ('model', 'sizing', 'long_side', 'scale', 'cell_size', 'mode', 'force_step',
+                       'outline', 'transparency', 'seed_mode', 'seed')
+
 PRIMARY_FIELDS = {
     NodeKind.RESIZE: ('mode', 'width', 'height'),
     NodeKind.COLOR_TRANSFER: ('sigma', 'strength'),
@@ -22,8 +25,8 @@ PRIMARY_FIELDS = {
     NodeKind.BIND_MASK: (),
     NodeKind.IMAGE_SELECTION: (),
     NodeKind.IMAGE_COLLECTION: (),
-    NodeKind.IMAGE_POSTPROCESS: ('model', 'sizing', 'long_side', 'scale', 'cell_size', 'mode', 'force_step'),
-    NodeKind.FRAME_POSTPROCESS: ('model', 'sizing', 'long_side', 'scale', 'cell_size', 'mode', 'force_step'),
+    NodeKind.IMAGE_POSTPROCESS: _POSTPROCESS_FIELDS,
+    NodeKind.FRAME_POSTPROCESS: _POSTPROCESS_FIELDS,
     NodeKind.ANIMEGEN_I2V: ('prompt', 'seed_mode', 'seed', 'frames', 'fps', 'keyframe_fit'),
     NodeKind.LTX23: ('prompt', 'negative_prompt', 'seed_mode', 'seed', 'frames', 'fps', 'resolution', 'keyframe_fit'),
     NodeKind.HUNYUAN_I2V: ('prompt', 'seed_mode', 'seed', 'frames'),

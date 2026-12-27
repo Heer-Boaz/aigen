@@ -68,6 +68,7 @@ from aigen.workflow_graph import (
     WorkflowGraph,
     WorkflowNode,
     WuPixelizationConfig,
+    XPixelConfig,
     node_definition,
 )
 from aigen.workflow_artifacts import ImageArtifact
@@ -224,6 +225,7 @@ CompiledPostprocessConfig: TypeAlias = (
     | CompiledVosrScaleConfig
     | CompiledIllustrationUpscaleConfig
     | CompiledWuPixelizationConfig
+    | XPixelConfig
     | CompiledPixelArtFixerConfig
 )
 CompiledNodeConfig: TypeAlias = (
@@ -413,6 +415,8 @@ def compile_workflow_run(
 
 
 def execution_config_payload(config: CompiledNodeConfig) -> dict[str, object]:
+    if isinstance(config, XPixelConfig):
+        return {**config.model_dump(mode="json"), "seed": _execution_seed(config.seed_mode, config.seed)}
     if isinstance(config, AnimationConfig):
         return config.model_dump(mode="json")
     if isinstance(config, (BindMaskConfig, SamSegmentConfig, ResizeConfig, ColorTransferConfig, AlphaThresholdConfig, RemoveBackgroundConfig, PaletteReductionConfig)):
@@ -688,6 +692,8 @@ def _compile_node_config(node: WorkflowNode, *, input_ports: Collection[str]) ->
                 model=config.model,
                 long_side=config.long_side,
             )
+        if isinstance(config, XPixelConfig):
+            return config
         if isinstance(config, WuPixelizationConfig):
             return CompiledWuPixelizationConfig(
                 model=config.model,
@@ -757,6 +763,7 @@ def _resolve_random_seeds(document: WorkflowGraph, scope: Sequence[str]) -> Work
                     ImageEditConfig,
                     CharacterRefineConfig,
                     VosrPostprocessConfig,
+                    XPixelConfig,
                     AnimeGenI2VConfig,
                     Ltx23Config,
                     HunyuanI2VConfig,

@@ -33,6 +33,7 @@ from aigen.generation.image_edit_batch import (
     ImageEditBatchOutput,
     run_image_edit_batch,
 )
+from aigen.generation.xpixel import XPIXEL_MODEL, XPixelizer
 from aigen.manifest_io import atomic_write_json, read_json
 from aigen.progress import (
     DEFAULT_PROGRESS_INTERVAL_SECONDS,
@@ -70,7 +71,7 @@ from aigen.workflow_artifacts import (
     ReferencePackArtifact,
     VideoArtifact,
     WorkflowArtifact,
-    AudioArtifact, KeyframeArtifact, one_artifact, with_sequence_timing,
+    AudioArtifact, KeyframeArtifact, image_paths, one_artifact, with_sequence_timing,
 )
 from aigen.workflow_document_io import save_workflow_document
 from aigen.workflow_graph import (
@@ -81,6 +82,7 @@ from aigen.workflow_graph import (
     ArtifactType,
     ExtractVideoFramesNode, ExportFramesNode,
     FramePostprocessNode,
+    XPixelConfig,
     AnimationNode, AnimeGenI2VNode, FramePixelTransform, CompareFramesNode, CompareAnimationsNode, ComparisonGridNode,
     InspectFramesNode, PackSpriteSheetNode,
     ImageEditNode,
@@ -605,10 +607,13 @@ def _next_execution_group(
     pending: Sequence[_PendingNodeExecution],
     order_index: Mapping[str, int],
 ) -> tuple[_PendingNodeExecution, ...]:
-    # A video model waits for the other nodes, so that all videos are ready and load it once.
+    # Finish input preparation first so independent jobs can share one model load.
     ordered = sorted(
         pending,
-        key=lambda item: (isinstance(item.node, SHARED_VIDEO_MODEL_NODES), order_index[item.node.id]),
+        key=lambda item: (
+            isinstance(item.node, SHARED_VIDEO_MODEL_NODES) or isinstance(item.compiled_node.config, XPixelConfig),
+            order_index[item.node.id],
+        ),
     )
     key = _execution_group_key(ordered[0])
     return (ordered[0], *(item for item in ordered[1:] if _execution_group_key(item) == key))
@@ -617,6 +622,8 @@ def _next_execution_group(
 def _execution_group_key(item: _PendingNodeExecution) -> tuple[str, str]:
     if _is_batchable_image_edit(item.image_edit_plan):
         return "image-edit", _image_edit_batch_key(cast(_ResolvedImageEditPlan, item.image_edit_plan))
+    if isinstance(item.compiled_node.config, XPixelConfig):
+        return "image-postprocess", XPIXEL_MODEL
     if isinstance(item.node, ImagePostprocessNode):
         return "image-postprocess", _digest(execution_config_payload(item.compiled_node.config))
     if isinstance(item.node, SHARED_VIDEO_MODEL_NODES):
@@ -722,6 +729,11 @@ def _execute_group(
         )
     elif isinstance(group[0].node, SHARED_VIDEO_MODEL_NODES):
         _execute_video_group(
+            group, node_cache=node_cache, node_progress_sink=node_progress_sink,
+            record_dir=record_dir, on_completed=on_completed,
+        )
+    elif isinstance(group[0].compiled_node.config, XPixelConfig):
+        _execute_xpixel_group(
             group, node_cache=node_cache, node_progress_sink=node_progress_sink,
             record_dir=record_dir, on_completed=on_completed,
         )
@@ -1113,6 +1125,39 @@ def _execute_node(
             pending, record_dir / "outputs", node_progress_sink=node_progress_sink,
         )
         return _publish_generated(write, pending, generated, record_dir)
+
+
+def _execute_xpixel_group(
+    group: Sequence[_PendingNodeExecution],
+    *,
+    node_cache: WorkflowNodeCache,
+    node_progress_sink: NodeProgressSink | None,
+    record_dir: Path,
+    on_completed: Callable[[_PendingNodeExecution, _NodeOutcome], None],
+) -> None:
+    jobs = []
+    for item in group:
+        if isinstance(item.node, FramePostprocessNode):
+            source = one_artifact(item.inputs, "images", ImageSequenceArtifact)
+            port = "images"
+        else:
+            source = one_artifact(item.inputs, "image", ImageArtifact)
+            port = "image"
+        jobs.append((item, port, source.type, tuple(map(Path, image_paths(source)))))
+
+    node_ids = tuple(dict.fromkeys(item.node.id for item in group))
+    root = record_dir / "outputs"
+    root.mkdir()
+    with _node_progress(node_ids, node_progress_sink, record_dir) as progress:
+        progress.begin(sum(len(paths) for _, _, _, paths in jobs), "Load XPixel")
+        with XPixelizer() as pixelizer:
+            for item, port, kind, paths in jobs:
+                outputs = tuple(root / f"{item.case_id}-{index:06d}.png" for index in range(len(paths)))
+                reports = pixelizer.pixelize_files(paths, outputs, cast(XPixelConfig, item.compiled_node.config), progress)
+                report = {"frames": reports} if port == "images" else reports[0]
+                generated = {port: GeneratedNodeOutput(kind, outputs, report=report)}
+                with node_cache.begin(item.signature, node_kind=item.node.kind, provenance=item.provenance) as write:
+                    on_completed(item, _publish_generated(write, item, generated, record_dir))
 
 
 def _execute_image_postprocess_group(

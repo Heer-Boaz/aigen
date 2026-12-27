@@ -1,0 +1,19 @@
+--- a/src/xpixel/pipeline_torch.py
++++ b/src/xpixel/pipeline_torch.py
+@@ -18 +17,0 @@
+-from diffusers.utils import logging as diffusers_logging
+@@ -73,0 +73 @@
++        backbone_path: str | pathlib.Path | None = None,
+@@ -75 +74,0 @@
+-        diffusers_logging.set_verbosity_error()
+@@ -86,4 +84,0 @@
+-        if self.device.type == "cuda":
+-            torch.backends.cuda.matmul.allow_tf32 = True
+-            torch.backends.cudnn.allow_tf32 = True
+-
+@@ -111 +106 @@
+-            "black-forest-labs/FLUX.2-klein-4B",
++            backbone_path or "black-forest-labs/FLUX.2-klein-4B",
+@@ -118 +113 @@
+-            base_repo,
++            backbone_path or base_repo,

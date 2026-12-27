@@ -22,6 +22,7 @@ from aigen.generation.vosr_backend import (
     VOSR_DEFAULT_WEAK_COND_STRENGTH_AELQ,
 )
 from aigen.progress import StatusReporter
+from aigen.xpixel_commands import add_xpixel_options
 
 
 def add_image_batch_postprocess_command(subparsers: Any) -> None:
@@ -64,6 +65,7 @@ def add_image_batch_postprocess_command(subparsers: Any) -> None:
     )
     command.add_argument("--tile-size", type=int, default=VOSR_DEFAULT_TILE_SIZE)
     command.add_argument("--seed", type=int, default=VOSR_DEFAULT_SEED)
+    add_xpixel_options(command)
     command.add_argument(
         "--cell-size",
         type=int,
@@ -100,6 +102,8 @@ def run_image_batch_postprocess_command(
             align_method=args.align_method,
             tile_size=args.tile_size,
             seed=args.seed,
+            outline=args.outline,
+            transparency=args.transparency,
             cell_size=args.cell_size,
             mode=args.mode,
             low_memory=args.low_memory,
