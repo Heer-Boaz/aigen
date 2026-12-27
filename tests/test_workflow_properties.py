@@ -23,7 +23,9 @@ from aigen.workflow_graph import (
 )
 from aigen.workflow_inspector import WorkflowInspector
 from aigen.workflow_property_widgets import PropertyInput, PropertySelect
-from aigen.workflow_templates import default_animegen_config
+from aigen.workflow_saves import set_values
+from aigen.workflow_script import Flow
+from aigen.workflow_templates import default_animegen_config, postprocess_config_for_model
 
 
 def custom_nodes():
@@ -77,6 +79,34 @@ def property_widget(editor, widget_type, field):
 
 
 class WorkflowPropertyBufferTests(unittest.TestCase):
+    def test_select_postprocess_model_before_checking_its_settings(self):
+        for kind in ("image-postprocess", "frame-postprocess"):
+            with self.subTest(kind=kind):
+                flow = Flow("Configure postprocess")
+                flow.add(kind, "fix", mode="fast", model="pixel-art-fixer", force_step=4.5, low_memory=True)
+                graph = flow.document
+                self.assertEqual(graph.node("fix").config, PixelArtFixerConfig(
+                    mode="fast", force_step=4.5, low_memory=True,
+                ))
+                other = set_values(graph, ["fix.cell_size=5", "fix.model=wu-pixelization"])
+                self.assertEqual(other.node("fix").config.cell_size, 5)
+                self.assertEqual(other.node("fix").config.model, "wu-pixelization")
+                self.assertEqual(graph.node("fix").config.mode, "fast")
+                with self.assertRaisesRegex(ValueError, "no force_step"):
+                    set_values(graph, ["fix.model=wu-pixelization", "fix.force_step=4"])
+                with self.assertRaisesRegex(ValueError, "unknown postprocess model"):
+                    set_values(graph, ["fix.model=not-a-model"])
+
+    def test_switch_postprocess_models_and_restore_previous_settings_on_undo(self):
+        node = custom_nodes()[-1]
+        buffer = WorkflowEditBuffer(WorkflowGraph(name="Switch models", nodes=(node,)))
+        for model in ("wu-pixelization", "illustrationjanai-dat2", "vosr-1.4b-ms-upscale", "pixel-art-fixer"):
+            self.assertTrue(buffer.update_node_config(node.id, "model", model))
+            self.assertEqual(buffer.document.node(node.id).config, postprocess_config_for_model(model))
+        for _ in range(4):
+            self.assertTrue(buffer.undo())
+        self.assertEqual(buffer.document.node(node.id), node)
+
     def test_same_values_preserve_custom_settings_and_redo(self):
         nodes = custom_nodes()
         buffer = WorkflowEditBuffer(WorkflowGraph(name="Properties", nodes=nodes, connections=()))
@@ -117,6 +147,20 @@ class WorkflowPropertyBufferTests(unittest.TestCase):
 
 
 class WorkflowPropertyUITests(unittest.IsolatedAsyncioTestCase):
+    async def test_switch_postprocess_model_and_save_the_new_properties(self):
+        graph = WorkflowGraph(name="Switch postprocess", nodes=(custom_nodes()[-1],))
+        with TemporaryDirectory() as folder:
+            async with open_editor(graph, Path(folder)) as (app, editor, pilot, path):
+                await select_node(app, editor, pilot, "fix")
+                property_widget(editor, PropertySelect, "model").value = "wu-pixelization"
+                await pilot.pause()
+                self.assertFalse(any(widget.field_name == "force_step" for widget in editor.query(PropertyInput)))
+                property_widget(editor, PropertyInput, "cell_size").value = "7"
+                await pilot.press("ctrl+s")
+                await pilot.pause()
+                config = load_workflow_document(path).node("fix").config
+                self.assertEqual((config.model, config.cell_size), ("wu-pixelization", 7))
+
     async def test_alpha_threshold_property_round_trip(self):
         graph = WorkflowGraph(name="Alpha", nodes=(AlphaThresholdNode(id="alpha", title="Alpha Threshold"),))
         with TemporaryDirectory() as folder:

@@ -618,32 +618,9 @@ def document_with_property_edit(
             title=cast(str, edit.raw_value),
         )
     else:
-        model_field = type(node.config).model_fields[edit.field_name]
-        value = _parse_config_value(
-            edit.raw_value,
-            model_field.annotation,
-        )
-        if value == getattr(node.config, edit.field_name):
+        changed = node_with_setting(node, edit.field_name, edit.raw_value)
+        if changed is node:
             return document
-        if (
-            isinstance(
-                node,
-                (ImagePostprocessNode, FramePostprocessNode),
-            )
-            and edit.field_name == "model"
-        ):
-            config = postprocess_config_for_model(str(value))
-        else:
-            config_payload = node.config.model_dump(mode="python")
-            config_payload[edit.field_name] = value
-            _apply_backend_defaults(
-                node,
-                edit.field_name,
-                value,
-                config_payload,
-            )
-            config = type(node.config).model_validate(config_payload)
-        changed = _replace_node(node, config=config)
 
     return _rebuild_graph(
         document,
@@ -652,6 +629,25 @@ def document_with_property_edit(
             for retained in document.nodes
         ],
     )
+
+
+def node_with_setting(node: WorkflowNode, field: str, raw_value: object) -> WorkflowNode:
+    # The model selects the config type. Each individual type only accepts its own model names.
+    if field == "model" and isinstance(node, (ImagePostprocessNode, FramePostprocessNode)):
+        if raw_value == node.config.model:
+            return node
+        return _replace_node(node, config=postprocess_config_for_model(str(raw_value)))
+
+    fields = type(node.config).model_fields
+    if field not in fields:
+        raise ValueError(f"{node.kind} has no {field}. It has: {', '.join(fields) or 'no settings'}")
+    value = _parse_config_value(raw_value, fields[field].annotation)
+    if value == getattr(node.config, field):
+        return node
+    payload = node.config.model_dump(mode="python")
+    payload[field] = value
+    _apply_backend_defaults(node, field, value, payload)
+    return _replace_node(node, config=type(node.config).model_validate(payload))
 
 
 def _property_edit_label(

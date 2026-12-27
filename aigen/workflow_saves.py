@@ -14,7 +14,7 @@ from aigen.manifest_io import atomic_write_json
 from aigen.workflow_artifacts import (
     ImageArtifact, ImageBatchArtifact, ImageSequenceArtifact, MaskArtifact, VideoArtifact,
 )
-from aigen.workflow_edit_buffer import WorkflowPropertyEdit, document_with_property_edit
+from aigen.workflow_edit_buffer import node_with_setting
 from aigen.workflow_graph import NodePortRef, WorkflowGraph, WorkflowNode, node_definition
 from aigen.workflow_results import load_node_result
 
@@ -23,52 +23,57 @@ OVERVIEW_SIZE = 1600, 1200
 
 
 def with_settings(node: WorkflowNode, values: Mapping[str, object]) -> WorkflowNode:
-    """Change settings by name, as the editor does: a new model or backend brings its own defaults."""
-    graph = WorkflowGraph(name=node.id, nodes=(node,))
+    """Select the model before reading its settings, regardless of keyword order."""
+    if "model" in values:
+        node = node_with_setting(node, "model", values["model"])
     for field, value in values.items():
-        if field not in type(node.config).model_fields:
-            raise ValueError(f"{node.kind} has no {field}. It has: "
-                             f"{', '.join(type(node.config).model_fields) or 'no settings'}")
+        if field == "model":
+            continue
         try:
-            graph = document_with_property_edit(graph, WorkflowPropertyEdit(node.id, field, value))
+            node = node_with_setting(node, field, value)
         except ValidationError as error:
             reasons = "; ".join(detail["msg"] for detail in error.errors())
             raise ValueError(f"{node.id}.{field}={value!r}: {reasons}") from error
-    return graph.node(node.id)
+    return node
 
 
 def set_values(graph: WorkflowGraph, assignments: Sequence[str]) -> WorkflowGraph:
     """Apply `node.field=value` to a copy of the document."""
-    nodes = {node.id: node for node in graph.nodes}
+    if not assignments:
+        return graph
+    settings: dict[str, dict[str, str]] = {}
     for assignment in assignments:
         name, separator, value = assignment.partition("=")
         node_id, dot, field = name.partition(".")
         if not separator or not dot:
             raise ValueError(f"Write a setting as node.field=value: {assignment!r}")
-        nodes[_known(graph, node_id)] = with_settings(nodes[node_id], {field: value})
+        settings.setdefault(node_id, {})[field] = value
+    nodes = {node.id: node for node in graph.nodes}
+    for node_id, values in settings.items():
+        nodes[node_id] = with_settings(_known(nodes, node_id), values)
     return graph.model_copy(update={"nodes": tuple(nodes.values())})
 
 
 def parse_saves(graph: WorkflowGraph, assignments: Sequence[str]) -> list[tuple[NodePortRef, Path]]:
     """Read `node=path` or `node.output=path`."""
     saves = []
+    nodes = {node.id: node for node in graph.nodes}
     for assignment in assignments:
         name, separator, path = assignment.partition("=")
         if not separator or not path:
             raise ValueError(f"Write a result to save as node=path: {assignment!r}")
         node_id, _, port = name.partition(".")
-        outputs = [output.name for output in node_definition(graph.node(_known(graph, node_id)).kind).outputs]
+        outputs = [output.name for output in node_definition(_known(nodes, node_id).kind).outputs]
         if port not in outputs and (port or len(outputs) > 1):
             raise ValueError(f"{node_id} has these outputs: {', '.join(outputs)}")
         saves.append((NodePortRef(node_id=node_id, port=port or outputs[0]), Path(path)))
     return saves
 
 
-def _known(graph: WorkflowGraph, node_id: str) -> str:
-    names = [node.id for node in graph.nodes]
-    if node_id not in names:
-        raise ValueError(f"There is no node {node_id!r}. There are: {', '.join(names)}")
-    return node_id
+def _known(nodes: Mapping[str, WorkflowNode], node_id: str) -> WorkflowNode:
+    if node_id not in nodes:
+        raise ValueError(f"There is no node {node_id!r}. There are: {', '.join(nodes)}")
+    return nodes[node_id]
 
 
 def save_results(manifests: Mapping[str, Path], saves: Sequence[tuple[NodePortRef, Path]]) -> None:

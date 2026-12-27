@@ -312,6 +312,19 @@ terminal nodes and the prerequisites they need, stopping at saved selections.
 The TUI's default image template is intentionally unfilled; provide references
 and an edit instruction before running it.
 
+For **Image postprocess** and **Frame postprocess**, switching models loads
+the new model's defaults. Selecting the same model keeps your settings.
+In scripts and CLI overrides, the model can appear before or after its options.
+For example, these two forms select Wu with a cell size of 4.
+
+```python
+flow.add("frame-postprocess", "reduce", images=frames, model="wu-pixelization", cell_size=4)
+```
+
+```bash
+.venv/bin/aigen workflow run --input poses.json --set reduce.cell_size=4 --set reduce.model=wu-pixelization
+```
+
 ## Image transforms and folder processing
 
 Use **+ Node** to insert any of these operations. Each produces an `image` output.
