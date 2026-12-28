@@ -7,9 +7,6 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-from safetensors import SafetensorError, safe_open
-
-
 QWEN_IMAGE_ARCHITECTURE = "qwen-image"
 FLUX2_KLEIN_ARCHITECTURE = "flux2-klein"
 FLUX2_DEV_ARCHITECTURE = "flux2-dev"
@@ -87,6 +84,8 @@ def _inspect_lora_weights(
     _changed_ns: int,
     _size: int,
 ) -> LoraWeightsInfo:
+    from safetensors import SafetensorError, safe_open
+
     try:
         with safe_open(path, framework="pt", device="cpu") as weights:
             keys = tuple(weights.keys())
