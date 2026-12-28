@@ -24,6 +24,16 @@ class AnimationFrameTests(unittest.TestCase):
             paths.append(path)
         return paths
 
+    def test_padding_a_shorter_motion_preserves_its_scale_and_flight(self):
+        frame = Image.new("RGBA", (6, 8))
+        frame.paste("red", (1, 0, 5, 6))
+        files = self.save(frame)
+        settings = FitFramesConfig(width=12, height=12, anchor="canvas-bottom", resample="none")
+        padded, = fit_frames(files, settings)
+        self.assertEqual(padded.getbbox(), (4, 4, 8, 10))
+        with self.assertRaisesRegex(ValueError, "Canvas too small"):
+            list(fit_frames(files, settings.model_copy(update={"height": 7})))
+
     def test_roundtrip_keeps_partial_alpha_hidden_rgb_and_unused_cell(self):
         originals = [Image.new("RGBA", (3, 2), (159, 60, 33, a)) for a in (0, 121, 255)]
         grid = dict(columns=2, margin=2, spacing=3)

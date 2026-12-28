@@ -16,6 +16,8 @@ The basic cutting and comparison examples run locally without model downloads.
 | Timed sprites | [Export a GIF at two speeds](../assets/workflows/animation-gif.json) | Adjust the two timings and the output directory. The example replaces `runs/animation-gif/coin.gif` each time. |
 | Two versions | [Compare two animations](../assets/workflows/animation-compare.json) | Point each image at a sheet. The sample aligns the second copy of the same sheet. For a direct A/B check connect Candidate frames straight to Compare frames. |
 | Several sizes or filters | [Comparison grid](../assets/workflows/comparison-grid.json) | Choose a few poses in **Pick frames**. Compare the same poses at two sizes with nearest and Lanczos sampling. |
+| Several downscales | [Select and combine sprite variants](../assets/workflows/sprite-variants.json) | Compare three filters on the CPU, choose twice with different priorities, and restore small details. |
+| Multiple models and seeds | [Choose between Wu and XPixel seeds](../assets/workflows/sprite-seeds.json) | Try four poses with Wu, three XPixel seeds and their median. Requires both local models. |
 | Characters on one screen | [Sprite lineup](../assets/workflows/sprite-lineup.json) | Set a standing height in game pixels and the relative lengths of the figures. |
 | Several moving views | [Animation grid](../assets/workflows/animation-grid.json) | Compare two playback rates at two sizes. The example replaces `runs/animation-grid/comparison.gif`. |
 | A drawing or frames to pixelize | [XPixel outlines and transparency](../assets/workflows/xpixel.json) | Requires the optional [XPixel installation](../README.md#optional-xpixel-sprite-conversion). Compare the input with two outlines and a preserved silhouette. |
@@ -234,6 +236,9 @@ left over stays at the right and the bottom. At 0 the cells divide the sheet.
 with one aspect-preserving scale. Shorter poses stay shorter. One zero axis
 selects the size automatically. Set both to zero to align at natural scale.
 Padding is measured in output pixels on all four sides.
+Choose `resample=none` to pad a smaller animation to a larger canvas at
+its current scale. A canvas that cannot hold the frames and padding fails.
+For example, an 81 px run can share an 84 px standing canvas without growing.
 
 | Anchor | Use it for |
 | --- | --- |
@@ -324,6 +329,98 @@ contains them under `details.measured_outputs.image.report`. Frames are
 numbered from 1. Coordinates start at 0 and the right and bottom bounds
 are exclusive. Changing `tile_size` only changes the report layout.
 
+## Choose between sprite variants
+
+The two examples produce a GIF in `runs/sprite-variants/` or
+`runs/sprite-seeds/`. The top row shows the reference and the clean choice.
+The bottom row shows the detail choice and the combination. Run the CPU
+example from the project root to export the chosen sheet and its decisions.
+
+```bash
+.venv/bin/aigen workflow run --input assets/workflows/sprite-variants.json \
+  --save clean=runs/sprite-variants/clean.json \
+  --save fine=runs/sprite-variants/fine.json \
+  --save combined=runs/sprite-variants/combined.apng \
+  --save sprites=runs/sprite-variants/sheet.png
+```
+
+### Prepare comparable versions
+
+1. Pick one motion in playback order. Give every candidate and the reference
+   the same number of frames, dimensions and pivot. The reference supplies
+   playback timing. Keep separate loops for motions that never join.
+2. Make a plain reference with **Scale frames**. In the model example a
+   128 × 128 input gives 32 × 32 with Wu at cell size 4 or XPixel at long
+   side 32. The three XPixel branches differ only in seed. Connect the
+   models in parallel so AIGen can run ready XPixel nodes in one session.
+   To try more seeds, duplicate a branch and append its name to both selectors.
+3. Use **Refine frames** to combine guides at the same instant. Radius 0
+   and mix 1 take the per-channel median, or the midpoint for two guides.
+   Missing guide pixels contribute the original color. Radius 1 and a lower
+   mix smooth the input along guide edges while preserving its alpha.
+   For color drift, connect the original poses to **Match frame colors**
+   with `measure=0`. Use a common palette before judging final pixel art.
+
+### Choose the path
+
+Connect the reference and each complete alternative to **Select variants**.
+Names follow connection order, one per line. Put the reference among the
+alternatives only if it can also win. The selector hands through the original
+files and their palettes. It compares corresponding poses, so it cannot fix
+a missing drawing, a misplaced pivot or a change in anatomy.
+
+* **Shared** picks one take for the entire sequence. **Sequence** allows
+  switches. **Loop** also prices the transition from last to first. The
+  shortest path includes all those transitions, even across a pinned pose.
+* Smaller scores win. The spatial score combines the RMS difference of
+  locally smoothed Lab colors, the weighted RMS difference of fine details,
+  isolated colors and the percentage of mismatched silhouette. **Grain**
+  weights the distance to the closest of eight visible neighbors. **Detail**
+  weights fidelity to fine structure. Both can reward the wrong feature,
+  for example if a one-pixel highlight looks like a speckle.
+* **Focus** adds half the spatial weight to a rectangle in output pixels,
+  specified as `left top right bottom` with the last two bounds exclusive.
+  The remaining half covers the whole visible subject. Silhouette mismatch
+  always covers the frame. **Ignore outline** excludes a one-pixel rim
+  before scoring. The output pixels stay intact.
+* **Stability** penalizes changes in the smoothed color error relative to
+  the moving reference. **Switch cost** adds a fixed cost per change of
+  take. Use scores to compare alternatives under the same settings.
+* The JSON report records component costs, the best individual choice
+  (`local_best`), the chosen variant, transition cost and the best complete
+  take without pins. To keep take 2 on poses 3 and 4, set **Pins** to
+  `3-4 2` and run again. Both numbers start at 1. In shared mode a pin
+  fixes the whole take.
+
+### Combine the results
+
+Connect the clean choice to **Transfer details**, the second choice to
+**Details** and the original scaled poses to **Reference**. The node copies
+an interior color when it improves agreement with the source in RGB and
+local contrast taken together. Nearby pixels must support the change.
+Threshold measures the required gain and local contrast in 8-bit RGB levels.
+Raise it for fewer changes. A minimum contrast of 1 keeps the donor from
+softening the base at that pixel. Matching indexed palettes stay indexed.
+The report counts changed pixels per frame.
+
+### Search the sampling grid
+
+Use **Scale frames** with a palette to score and export the same colors.
+Box averages whole samples, area integrates fractional boundaries. Nearest,
+bilinear, Hamming, bicubic and Lanczos are also available. Gamma 1 samples
+the original values. Smaller values favor dark lines. Local contrast can
+be restored per channel (`rgb`) or with one gain (`joint`). The contrast
+step adapts [Öztireli and Gross, equation 8](https://cgl.ethz.ch/Downloads/Publications/Papers/2015/Ozt15b/Ozt15b.pdf)
+to alpha-weighted patches.
+
+The default grid is fixed. Other modes try 25 offsets in fifths of an
+output pixel. They measure reconstruction error against source pixels and
+changes in that error across frames. Shared chooses one offset, sequence
+chooses a path, and loop includes the seam. Here **Focus** limits the search
+score to its rectangle. The chosen shift applies across the opaque interior.
+The centered sample determines coverage and the silhouette throughout.
+Save a JSON report to inspect the offsets and the cost of the fixed grid.
+
 ## Finish animation frames for a game
 
 These nodes take a frame sequence, for instance from **Split sprite sheet** or
@@ -335,20 +432,23 @@ flies or glows. It stays in the middle while frames grow and shrink.
 | Node | Controls |
 | --- | --- |
 | Cut out frames (`cut-out-frames`) | Cuts the figure from any background, in every frame, with a local model for drawn figures. For video frames, a drawing with a scene, or white clothes on white paper. `grow` makes the cut wider in pixels, or closer when it is negative. `min_area` drops loose things with fewer pixels, such as what a video model invents beside a figure. It needs the GPU for a moment. Small sprites on a sheet of one color need **Remove flat background** ([Image transforms](workflows.md#image-transforms-and-folder-processing)) before the split. |
-| Scale frames (`scale-frames`) | One `factor` for all frames, averaged over whole areas. `sharpen` is a percentage, 0 for none. Alpha from `threshold` up becomes opaque, the rest transparent. `mirror` swaps left and right. A whole factor above 1 with `sharpen` 0 enlarges pixels. `keep_pivot` is for frames that are already aligned, see below. |
+| Scale frames (`scale-frames`) | One `factor` for all frames. `sharpen` is a percentage, 0 for none. `edge_ink` darkens partially covered pixels before the hard alpha threshold. `mirror` swaps left and right. `keep_pivot` is for aligned frames. See [search the sampling grid](#search-the-sampling-grid). |
 | Turn frames (`turn-frames`) | `turns`: a line `number angle` per frame, in degrees counterclockwise around the middle of the frame. Repeat a drawing with **Pick frames**, such as `1 1 1 1`, to turn it in steps. Do it at full size, before **Scale frames**. |
 | Nudge frames (`nudge-frames`) | `offsets`: a line `number x y` per frame, in pixels to the right and down. Frames grow as with **Overlay part**. |
-| Match frame colors (`match-frame-colors`) | Brings each channel to the distribution of the `reference` image, by `strength`. Measured on the frame `measure` and the same for all, or at 0 on every frame by itself. `frames` limits it to some frames, such as `30-32`. Connect a picture to `measured` to use that instead, for the same change on several sheets. |
+| Match frame colors (`match-frame-colors`) | Match channels to one reference or, with `measure=0`, to the corresponding frame of a reference sequence. `strength` blends the correction. `frames` limits it to poses such as `30-32`. A fixed frame number or a `measured` picture gives one correction for the sequence. |
+| Refine frames (`refine-frames`) | Smooth with a joint bilateral filter. Set `radius`, RGB tolerance `sigma`, guide `mix` and optional rim darkening `ink`. |
+| Select variants (`select-variants`) | Pick a whole take or a path through poses. [Compare models, seeds and filters](#choose-between-sprite-variants). |
+| Transfer details (`transfer-details`) | Restore selected interior pixels from a more detailed take using the original as evidence. |
 | Overlay part (`overlay-part`) | Puts the image `part` on frames. `placements`: a line `number x y [angle] [behind] [mirror] [at x y] [over x y radius]` per frame. The middle of the part comes `x` right of the pivot and `y` above it. It turns counterclockwise at full size, then `factor` and `sharpen` apply. `at` takes another point of the part than its middle, such as the grip of a staff, in pixels from the top left of its own picture. The part turns around that point, which stays on the same place between the pixels at every angle. `over` keeps a circle of the figure in front of the part, such as a fist; four numbers are a box, `left top right bottom`. When a part sticks out, all frames grow equally around the pivot. With the pivot at the bottom that edge is the floor and cuts off what comes below. |
 | Trim frames (`trim-frames`) | Cuts each frame close to its figure, with the `pivot` still in the middle. With `together` all frames get one size. Indexed frames stay indexed. |
 | Make palette (`make-palette`) | One palette of at most `colors` for all connected frames and images. `bits` is what the machine has per channel. The output is a picture of the colors. |
-| Apply palette (`apply-palette`) | Writes indexed PNG frames with the colors of the `palette` picture. Index 0 is transparent. Put it near the end: after it, only trimming, picking and timing leave the frames indexed. |
+| Apply palette (`apply-palette`) | Writes indexed PNG frames. Index 0 is transparent. `despeckle` allows a lone pixel to take the color of five or more neighbors within the specified RMS RGB difference. Set 0 to keep every pixel. |
 | Pick frames (`pick-frames`) | `frames`: the chosen frames in their order, such as `1-4 8 1` or `4-1`. `1-48/4` takes every fourth, for a video. They keep the time that they stay. |
 | Time frames (`time-frames`) | `holds`: the ticks that each frame stays at `fps`, one number or one per frame. `repeat` plays the sequence more often. |
 | Export GIF (`export-gif`) | `path` is a directory relative to the workflow file. `filename` defaults to `animation.gif`. Set `replace` to overwrite a file. `scale` enlarges whole pixels. `background` accepts `transparent` or an opaque color. `plays` is the total play count, with 0 for an endless loop. |
 | Export frames (`export-frames`) | Writes a file per frame. `{number}` counts from `first` and may come more than once in `filename`. The directory is relative to the workflow file. Existing files are protected, unless `replace` is on. `max_width` and `max_height` refuse frames that do not fit their place in video memory; 0 is no limit. |
 
-`reference`, `measured` and `part` take an image or a sequence of one frame, for
+`measured` and `part` take an image or a sequence of one frame, for
 instance from **Pick frames**. Frame numbers count from 1. The heads on two sheets are seldom equally large:
 give each sheet its own **Scale frames** factor, and compare a frame of both.
 Align frames before scaling: with **Fit frames**, width and height 0 keep the size.

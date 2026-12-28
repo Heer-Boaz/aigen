@@ -368,6 +368,11 @@ plays both versions together. The [animation guide](docs/animation.md) covers ti
 comparison, palettes, loose parts and running the same graphs from Python.
 These operations run locally on the CPU.
 
+[Select and combine sprite variants](docs/animation.md#choose-between-sprite-variants)
+compares downscales over a whole loop, keeps manual picks, and restores
+individual details from another take. Start with the CPU example or use
+[Wu and XPixel seeds](assets/workflows/sprite-seeds.json) with both models installed.
+
 `New video flow` retains the AnimeGen template: generate and post-process
 first/last keyframes, generate a video, create a contact sheet, extract frames,
 and post-process the frame sequence.

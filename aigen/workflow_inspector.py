@@ -27,7 +27,8 @@ from aigen.workflow_graph import (
     ImagesToFramesNode, InspectSpriteSheetNode, SplitSpriteSheetNode, FitFramesNode,
     PackSpriteSheetNode, InspectFramesNode, CompareFramesNode, CheckFootingNode, CompareAnimationsNode, ComparisonGridNode,
     SpriteLineupNode, AnimationGridNode,
-    CutOutFramesNode, ScaleFramesNode, TurnFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
+    CutOutFramesNode, ScaleFramesNode, TurnFramesNode, NudgeFramesNode, MatchFrameColorsNode,
+    RefineFramesNode, TransferDetailsNode, SelectVariantsNode, MakePaletteNode,
     ApplyPaletteNode, OverlayPartNode, TrimFramesNode, PickFramesNode, TimeFramesNode, ExportFramesNode, ExportGifNode,
     ImageEditNode,
     LoraSourceNode,
@@ -153,7 +154,7 @@ class WorkflowInspector(VerticalScroll):
             name: PropertyRow(node_id=node.id, field_name=name, label=_field_label(name),
                               value=getattr(node.config, name), annotation=type(node.config).model_fields[name].annotation,
                               multiline=name in {"prompt", "negative_prompt", "offsets", "placements", "turns",
-                                                 "names", "row_labels", "column_labels"}, visible=name in visible,
+                                                 "names", "row_labels", "column_labels", "pins"}, visible=name in visible,
                               browse=name == "path", options=node_property_options(node, name),
                               placeholder=_field_placeholder(node, name))
             for name in fields
@@ -390,8 +391,18 @@ def _visible_config_fields(node: WorkflowNode) -> tuple[str, ...]:
             hidden.add("floor")
         if node.config.anchor not in ("base", "top"):
             hidden.add("base_rows")
-    if isinstance(node, ScaleFramesNode) and not node.config.keep_pivot:
-        hidden.add("pivot")
+    if isinstance(node, ScaleFramesNode):
+        if not node.config.keep_pivot:
+            hidden.add("pivot")
+        if node.config.grid == "fixed":
+            hidden.add("focus")
+    if isinstance(node, RefineFramesNode):
+        if not node.config.radius or node.config.mix == 1:
+            hidden.add("sigma")
+        if node.config.mix == 1:
+            hidden.add("radius")
+    if isinstance(node, SelectVariantsNode) and node.config.mode == "shared":
+        hidden.add("switch_cost")
     if isinstance(node, CharacterEditNode) and node.config.backend == "flux2-klein":
         hidden.update(("structure_control", "max_sequence_length", "guidance_scale"))
     if (
@@ -423,17 +434,18 @@ def node_description(node: WorkflowNode) -> str:
     if isinstance(node, SplitSpriteSheetNode):
         return "Read across, then down. Grid cuts exact cells. Components assigns alpha regions to cells, keeping overhangs. Auto centers one separate region per frame. Areas cuts what you list, one line per frame: left top right bottom, or the points x y x y x y of an outline. Count 0 takes all. A positive count checks Auto or limits grid cells. Margin, spacing and cell size are in pixels; cell size 0 divides the sheet. Room is a part of a cell that Components keeps free on every side, so that a longer reach in one frame leaves the others as they are."
     if isinstance(node, FitFramesNode):
-        return "Use one scale. Canvas keeps motion. Canvas-bottom lines up bottom edges including transparent rows under airborne feet. Center and bottom use visible bounds. Centroid balances visible pixels. Base centers the lowest visible rows, and Top the highest, by all their pixels. Base rows is how many. Floor each also puts every frame on its own lowest visible pixel with canvas, center, centroid or top. Floor all puts them on the lowest pixel of all frames together, so that they go up and down as drawn. A zero axis is automatic. Set both to 0 for natural scale. Hard alpha 0 preserves soft edges."
+        return "Use one scale. Canvas keeps motion. Canvas-bottom lines up bottom edges including transparent rows under airborne feet. Center and bottom use visible bounds. Centroid balances visible pixels. Base centers the lowest visible rows, and Top the highest, by all their pixels. Base rows is how many. Floor each also puts every frame on its own lowest visible pixel with canvas, center, centroid or top. Floor all puts them on the lowest pixel of all frames together, so that they go up and down as drawn. A zero axis is automatic. Set both to 0 for natural scale. Resample none keeps native pixels on a larger canvas and rejects a canvas that clips them. Hard alpha 0 preserves soft edges."
     if isinstance(node, PackSpriteSheetNode):
         return "Place equal-size frames in a transparent PNG. Margin surrounds the sheet and spacing separates cells. Use Fit frames first for mixed sizes."
     if isinstance(node, InspectFramesNode):
         return "Check visible bounds, disconnected areas, edges and alignment. Base rows measure the lowest visible band. Tile size only affects the report."
     if isinstance(node, ScaleFramesNode):
-        return ("Scale every frame by one factor, averaging whole areas. Pixel aspect is the displayed width and height "
-                "of a game pixel (W:H). Use 1:1 for square pixels or art already corrected. "
-                "Alpha from the threshold up becomes opaque. Mirror swaps left and right. "
-                "Keep pivot holds the middle of the bottom edge or the frame center between pixels, "
-                "so planted feet get the same pixels in every frame. Whole factors above 1 enlarge pixels.")
+        return ("Use one factor. Pixel aspect is the displayed W:H of a game pixel. Keep pivot locks the center "
+                "or the middle of the bottom edge. Box averages whole samples, area includes fractional pixels. "
+                "Gamma below 1 favors dark lines. Contrast restores local variation per channel (rgb) or together (joint). "
+                "Edge ink darkens partially covered pixels before hard alpha. Grid searches one alignment (shared), "
+                "a sequence or a closed loop for interior details. Focus optionally limits scoring to left top right bottom "
+                "in output pixels. Connect a palette to judge and save indexed pixels.")
     if isinstance(node, CutOutFramesNode):
         return "Cut the figure out of every frame, whatever is behind it. A local model for drawn figures finds it. Use it for video frames and for drawings with a scene or a white figure on white paper. Grow makes the cut wider in pixels, or closer when it is negative, to lose a light edge. Minimum area drops loose things with fewer pixels, such as a shadow or something that a video model invented. A sheet of small sprites on one color needs Remove flat background instead."
     if isinstance(node, TurnFramesNode):
@@ -463,11 +475,32 @@ def node_description(node: WorkflowNode) -> str:
     if isinstance(node, NudgeFramesNode):
         return "Move single frames. One line per frame: number x y, in pixels to the right and down. Frames count from 1. Unlisted frames stay. When a figure sticks out, all frames grow around the pivot. With the pivot at the bottom that edge is the floor and cuts off what comes below."
     if isinstance(node, MatchFrameColorsNode):
-        return "Bring the colors to those of the reference, channel by channel. The change is measured on one frame and is the same for all, so measure a frame that shows about the same as the reference. A measured picture replaces that frame, for the same change on several sheets. Measure 0 measures every frame by itself. Frames limits the change to some, such as 30-32; empty is all."
+        return ("Match each channel to the reference. Choose a frame or a measured picture for one correction "
+                "on all frames. Measure 0 measures every frame separately and accepts a matching reference sequence. "
+                "Frames limits the change to a selection such as 30-32. Empty selects all.")
+    if isinstance(node, RefineFramesNode):
+        return ("Smooth colors up to Radius pixels away. Higher Sigma tolerates larger color differences. "
+                "Guides mark the edges to preserve. Multiple guides use the median color at each pixel of the same pose. "
+                "Mix adds guide color from 0 to 1, keeping the input alpha. Radius 0 skips smoothing. "
+                "Ink darkens a one-pixel line inside the silhouette.")
+    if isinstance(node, TransferDetailsNode):
+        return ("Copy interior pixels from Details where they restore local color and contrast in the Reference. "
+                "Use the same poses at the same size. A higher Threshold copies fewer accents. Min contrast 1 "
+                "requires the donor to be at least as crisp as the base. Keep 0 to allow softer accents. "
+                "Matching indexed inputs keep their palette.")
+    if isinstance(node, SelectVariantsNode):
+        return ("Compare matching poses to the reference. Give each variant a name on its own line. "
+                "Choose one take (shared), a path through poses (sequence), or include the last to first transition "
+                "(loop). Focus adds weight to left top right bottom in pixels. Ignore outline skips the outer "
+                "row of visible pixels. Detail rewards fidelity to small features. Grain penalizes isolated colors. "
+                "Stability penalizes extra motion. Switch cost discourages changing takes. Pin a choice with "
+                "one line like 3-4 2 to use variant 2 on frames 3 and 4. Results includes the scores and picks.")
     if isinstance(node, MakePaletteNode):
         return "One palette for all connected images and frames. Bits per channel limits the colors to what a machine can show, such as 5 for 15-bit color. The result is a picture that can be exported and changed."
     if isinstance(node, ApplyPaletteNode):
-        return "Write indexed PNG frames with the nearest colors of the palette picture (1–255 colors). Index 0 is transparent."
+        return ("Write indexed PNGs with the nearest colors in the palette (1–255 colors). Index 0 is transparent. "
+                "Despeckle replaces a lone pixel if five neighbors agree and the RMS color difference is within "
+                "the selected limit. Zero leaves all pixels as mapped.")
     if isinstance(node, OverlayPartNode):
         return "Put a transparent part on single frames. One line per frame: number x y [angle] [behind] [mirror] [at x y] [over x y radius]. The middle of the part comes x pixels right of the pivot and y above it, the middle of the bottom edge or of the frame. It turns counterclockwise at full size and is then scaled. At takes another point of the part instead of its middle, such as the grip of a sword: pixels from the top left of the part's own picture. Over keeps a circle of the figure in front, such as a fist, or with four numbers a box: left top right bottom. When a part sticks out, all frames grow around the pivot. With the pivot at the bottom that edge is the floor and cuts off what comes below."
     if isinstance(node, TrimFramesNode):

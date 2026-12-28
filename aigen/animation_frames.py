@@ -111,13 +111,16 @@ def fit_frames(paths: Sequence[Path], config: FitFramesConfig) -> Iterator[Image
     origin = (width // 2, height if bottom else height // 2)
     padding = config.padding
     target = (width, height)
-    if config.width or config.height:
+    if config.resample == "none":
+        if (config.width and config.width < width + 2 * padding) or (config.height and config.height < height + 2 * padding):
+            raise ValueError(f"Canvas too small for {width} x {height} frames with {padding} px padding and no resampling")
+    elif config.width or config.height:
         target = size_within_bounds(width, height, max(0, config.width - 2 * padding),
                                     max(0, config.height - 2 * padding))
     output = (config.width or target[0] + 2 * padding, config.height or target[1] + 2 * padding)
     offset = (output[0] // 2 - target[0] // 2 if config.anchor == "canvas-bottom" else (output[0] - target[0]) // 2,
               output[1] - padding - target[1] if bottom else (output[1] - target[1]) // 2)
-    filter_mode = Image.Resampling[config.resample.upper()]
+    filter_mode = Image.Resampling[config.resample.upper()] if target != (width, height) else None
 
     for path, cell in zip(paths, placements, strict=True):
         if cell is None:
@@ -132,7 +135,7 @@ def fit_frames(paths: Sequence[Path], config: FitFramesConfig) -> Iterator[Image
                 registered.paste(frame, (origin[0] + cell.box[0] - cell.x, origin[1] + cell.box[1] - cell.y))
                 frame = registered
             # Pillow resizes RGBA through premultiplied RGBa for area and Lanczos filters.
-            if target != frame.size:
+            if filter_mode is not None:
                 frame = frame.resize(target, filter_mode)
             if config.hard_alpha:
                 frame = apply_alpha_threshold(frame, config.hard_alpha)

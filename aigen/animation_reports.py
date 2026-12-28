@@ -9,8 +9,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage
 
-from aigen.frame_finishing import pivot_point
-from aigen.image_io import frame_size, open_image, resampling_pixels
+from aigen.image_dimensions import pivot_point
+from aigen.image_io import frame_size, load_rgba, open_image, resampling_pixels
 from aigen.media_timing import FrameTimeline
 from aigen.workflow_graph import CheckFootingConfig, CompareAnimationsConfig, ComparisonGridConfig
 
@@ -23,11 +23,6 @@ _MUTED = "#b5c3d7"
 _CYAN = "#59e1df"
 _GOLD = "#ffca62"
 _CORAL = "#ff9287"
-
-
-def _read(path: Path) -> Image.Image:
-    with open_image(path) as source:
-        return source.convert("RGBA")
 
 
 def comparison_grid(cells: Sequence[tuple[Sequence[str], bool]], config: ComparisonGridConfig) -> tuple[Image.Image, dict]:
@@ -137,7 +132,7 @@ def check_footing(paths: Sequence[Path], timeline: FrameTimeline, config: CheckF
     """Move the figure over a floor as a game does, and measure how far its standing foot slides."""
     if not config.speed:
         raise ValueError("Speed is how far the figure goes in one tick, and cannot be 0")
-    frames = [_read(path) for path in paths]
+    frames = [load_rgba(path) for path in paths]
     ticks = [float(duration * timeline.time_base * config.fps) for duration in timeline.durations]
     half = max(frame.width - frame.width // 2 for frame in frames)
     shown = 6 * config.base_rows
@@ -202,7 +197,7 @@ def check_footing(paths: Sequence[Path], timeline: FrameTimeline, config: CheckF
                    "holds_that_fit": fitting, "frames": records}
 
 
-def _lab(rgb: np.ndarray) -> np.ndarray:
+def cie_lab(rgb: np.ndarray) -> np.ndarray:
     """Colors in CIE Lab, where equal distances look about equally different."""
     linear = rgb / 255
     linear = np.where(linear > 0.04045, ((linear + 0.055) / 1.055) ** 2.4, linear / 12.92)
@@ -220,7 +215,7 @@ class _MainColor:
 
 def _main_colors(pixels: np.ndarray, centers: np.ndarray) -> list[_MainColor | None]:
     """What each of the main colors is here, when at least 1 % of the figure has it."""
-    lab = _lab(pixels)
+    lab = cie_lab(pixels)
     nearest = ((lab[:, None] - centers[None]) ** 2).sum(2).argmin(1)
     colors: list[_MainColor | None] = []
     for index in range(len(centers)):
@@ -242,7 +237,7 @@ def compare_animations(sequences: Sequence[Sequence[Path]], config: CompareAnima
     label, gap, chip = 18, 4, 16
     rows, records, centers, first = [], [], None, None
     for words, paths in zip(names, sequences):
-        frames = [_read(path) for path in paths]
+        frames = [load_rgba(path) for path in paths]
         arrays = [np.asarray(frame) for frame in frames]
         pixels = np.concatenate([array[array[..., 3] >= 128][:, :3] for array in arrays]).astype(np.float64)
         if not len(pixels):
@@ -251,7 +246,7 @@ def compare_animations(sequences: Sequence[Sequence[Path]], config: CompareAnima
             quantized = Image.fromarray(pixels[None].astype(np.uint8)).quantize(
                 config.colors, Image.Quantize.MEDIANCUT, kmeans=4, dither=Image.Dither.NONE)
             used = len(quantized.getcolors())
-            centers = _lab(np.array(quantized.getpalette()[:used * 3], dtype=np.float64).reshape(-1, 3))
+            centers = cie_lab(np.array(quantized.getpalette()[:used * 3], dtype=np.float64).reshape(-1, 3))
         colors = _main_colors(pixels, centers)
         first = first or colors
         both = [(a, b, float(np.linalg.norm(a.lab - b.lab))) for a, b in zip(first, colors) if a and b]

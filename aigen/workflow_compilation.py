@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import secrets
 from dataclasses import asdict, dataclass, replace
-from collections.abc import Collection, Sequence
+from collections.abc import Mapping, Sequence
 from graphlib import TopologicalSorter
 from hashlib import sha256
 from pathlib import Path
@@ -59,7 +59,6 @@ from aigen.workflow_graph import (
     ImagePostprocessNode,
     ImageSourceNode, ImageExportNode,
     LoraSourceNode,
-    PixelArtFixerConfig,
     ReferencePackNode,
     VideoContactSheetConfig,
     VideoContactSheetNode,
@@ -520,9 +519,10 @@ def _execution_seed(
     return seed if mode == "fixed" else None
 
 
-def _compile_node_config(node: WorkflowNode, *, input_ports: Collection[str], base_dir: Path) -> CompiledNodeConfig:
+def _compile_node_config(node: WorkflowNode, *, input_ports: Mapping[str, Sequence[WorkflowConnection]],
+                         base_dir: Path) -> CompiledNodeConfig:
     if isinstance(node, AnimationNode):
-        check_frame_table(node)
+        check_frame_table(node, input_ports)
         return node.config
     if isinstance(node, (BindMaskNode, ResizeNode, ColorTransferNode, AlphaThresholdNode, RemoveBackgroundNode, PaletteReductionNode)):
         return node.config

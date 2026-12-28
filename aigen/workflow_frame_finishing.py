@@ -7,31 +7,33 @@ from fractions import Fraction
 from itertools import accumulate
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image
 
 from aigen.artifact_actions import export_artifact
 from aigen.frame_finishing import (
-    apply_palette, make_palette, match_frame_colors, overlay_part, palette_colors, parse_holds, parse_offsets,
-    parse_picks, parse_placements, parse_turns, part_corner, room_for, scale_frame, shift_frame, trim_frame, trim_reach,
+    FramePalette, make_palette, match_frame_colors, overlay_part, palette_colors, parse_holds, parse_offsets,
+    parse_picks, parse_placements, parse_turns, part_corner, room_for, shift_frame, trim_frame, trim_reach,
     turn_frame, turn_reach, turned_part,
 )
-from aigen.image_dimensions import parse_aspect_ratio
-from aigen.image_io import fit_image_canvas, frame_size, open_image
+from aigen.frame_refinement import refine_frame, transfer_details
+from aigen.frame_resampling import FrameSampler
+from aigen.frame_selection import parse_focus, variant_settings
+from aigen.image_io import frame_size, load_rgba, open_image
 from aigen.media_timing import FrameTimeline
 from aigen.sprite_sheets import parse_areas
 from aigen.workflow_artifacts import ImageSequenceArtifact, WorkflowArtifact, image_paths, one_artifact
 from aigen.workflow_batch import export_directory
 from aigen.workflow_cache import GeneratedNodeOutput
 from aigen.workflow_graph import (
-    ApplyPaletteNode, ArtifactType, ExportFramesConfig, MakePaletteNode, MatchFrameColorsNode,
-    NudgeFramesNode, OverlayPartNode, PickFramesNode, ScaleFramesNode, SplitSpriteSheetNode, TimeFramesNode, TrimFramesNode,
-    TurnFramesNode, WorkflowNode,
+    ApplyPaletteNode, ArtifactType, ExportFramesConfig, MakePaletteNode, MatchFrameColorsNode, RefineFramesNode,
+    NudgeFramesNode, OverlayPartNode, PickFramesNode, ScaleFramesNode, SelectVariantsNode, SplitSpriteSheetNode,
+    TimeFramesNode, TransferDetailsNode, TrimFramesNode, TurnFramesNode, WorkflowConnection, WorkflowNode,
 )
 
 
 FRAME_FINISHING_NODES = (
-    ScaleFramesNode, TurnFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
-    ApplyPaletteNode, OverlayPartNode, TrimFramesNode, PickFramesNode, TimeFramesNode,
+    ScaleFramesNode, TurnFramesNode, NudgeFramesNode, MatchFrameColorsNode, RefineFramesNode, MakePaletteNode,
+    ApplyPaletteNode, SelectVariantsNode, TransferDetailsNode, OverlayPartNode, TrimFramesNode, PickFramesNode, TimeFramesNode,
 )
 
 
@@ -76,8 +78,14 @@ def export_frames(config: CompiledFrameExport, images: ImageSequenceArtifact) ->
         export_artifact(Path(path), destination, expected_sha256=checksum, replace=config.replace)
 
 
-def check_frame_table(node: WorkflowNode) -> None:
-    if isinstance(node, NudgeFramesNode):
+def check_frame_table(node: WorkflowNode, inputs: Mapping[str, Sequence[WorkflowConnection]]) -> None:
+    if isinstance(node, SelectVariantsNode):
+        variant_settings(node.config, len(inputs["variants"]))
+    elif isinstance(node, ScaleFramesNode) and node.config.grid != "fixed":
+        parse_focus(node.config.focus)
+    elif isinstance(node, RefineFramesNode) and node.config.mix and "guide" not in inputs:
+        raise ValueError(f"{node.id} needs a guide sequence for Mix")
+    elif isinstance(node, NudgeFramesNode):
         parse_offsets(node.config.offsets)
     elif isinstance(node, TurnFramesNode):
         parse_turns(node.config.turns)
@@ -107,11 +115,6 @@ def _room(figures: Iterable[tuple[tuple[int, int], Image.Image, tuple[int, int]]
     return side, above, below
 
 
-def _load(path: str) -> Image.Image:
-    with open_image(Path(path)) as image:
-        return image.convert("RGBA")
-
-
 def _load_as_is(path: str) -> Image.Image:
     with open_image(Path(path)) as image:
         return image.copy() if image.mode == "P" else image.convert("RGBA")
@@ -121,13 +124,17 @@ def finish_frames(
     node: WorkflowNode, inputs: Mapping[str, Sequence[WorkflowArtifact]], staging: Path,
 ) -> dict[str, GeneratedNodeOutput]:
     if isinstance(node, MakePaletteNode):
-        pixels = (_load(path) for artifact in inputs["images"] for path in image_paths(artifact))
+        pixels = (load_rgba(path) for artifact in inputs["images"] for path in image_paths(artifact))
         output = staging / "palette.png"
         make_palette(pixels, node.config.colors, node.config.bits).save(output)
         return {"image": GeneratedNodeOutput(ArtifactType.IMAGE, (output,))}
 
     images = one_artifact(inputs, "images", ImageSequenceArtifact)
     count = len(images.paths)
+    if isinstance(node, SelectVariantsNode):
+        from aigen.frame_variants import select_variants
+        paths, report = select_variants(images.paths, [image_paths(take) for take in inputs["variants"]], node.config)
+        return {"images": GeneratedNodeOutput(ArtifactType.IMAGE_SEQUENCE, paths, report=report)}
     if isinstance(node, TimeFramesNode):
         return _arranged(images, tuple(range(1, count + 1)) * node.config.repeat, Fraction(1, node.config.fps),
                          parse_holds(node.config.holds, count) * node.config.repeat)
@@ -140,54 +147,82 @@ def finish_frames(
                          tuple(images.timeline.durations[number - 1] for number in picks))
 
     finish: Callable[[int, Image.Image], Image.Image]
+    report = None
+    palette = FramePalette(palette_colors(load_rgba(_one_path(inputs, "palette")))) if inputs.get("palette") else None
     if isinstance(node, ScaleFramesNode):
         config = node.config
-        pw, ph = parse_aspect_ratio(config.pixel_aspect)
-        pivot = config.pivot if config.keep_pivot else None
+        phases = None
+        if config.grid != "fixed":
+            from aigen.frame_alignment import align_frames
+            phases, report = align_frames((load_rgba(p) for p in images.paths), config, palette)
 
         def finish(number, frame):
-            if config.mirror:
-                frame = ImageOps.mirror(frame)
-            if pw != ph:
-                # Prepare square-pixel art for the target display before hard alpha and sharpening.
-                width = max(1, round(frame.width * ph / pw))
-                frame = fit_image_canvas(frame, (width, frame.height), "stretch", stretch_resample=Image.Resampling.LANCZOS)
-            return scale_frame(frame, config.factor, config.sharpen, config.threshold, pivot)
+            sampler = FrameSampler(frame, config)
+            scaled = sampler.render(phases[number - 1]) if phases else sampler.render()
+            return palette.apply(scaled) if palette else scaled
     elif isinstance(node, TurnFramesNode):
         turns = parse_turns(node.config.turns, count)
-        reach = max(turn_reach(_load(path)) for path in images.paths)
+        reach = max(turn_reach(load_rgba(path)) for path in images.paths)
         finish = lambda number, frame: turn_frame(frame, turns.get(number, 0), reach)
     elif isinstance(node, NudgeFramesNode):
         offsets = parse_offsets(node.config.offsets, count)
-        shifted = ((_load(images.paths[number - 1]), offset) for number, offset in offsets.items())
+        shifted = ((load_rgba(images.paths[number - 1]), offset) for number, offset in offsets.items())
         room = _room(((frame.size, frame, offset) for frame, offset in shifted), node.config.pivot)
         finish = lambda number, frame: shift_frame(frame, *offsets.get(number, (0, 0)), *room)
     elif isinstance(node, TrimFramesNode):
         pivot = node.config.pivot
         if node.config.together:
-            half, rise = zip(*(trim_reach(_load(path), pivot) for path in images.paths))
+            half, rise = zip(*(trim_reach(load_rgba(path), pivot) for path in images.paths))
             shared = max(half), max(rise)
             finish = lambda number, frame: trim_frame(frame, pivot, shared)
         else:
             finish = lambda number, frame: trim_frame(frame, pivot, trim_reach(frame, pivot))
     elif isinstance(node, MatchFrameColorsNode):
         if "measured" in inputs:
-            measured = _load(_one_path(inputs, "measured"))
+            measured = load_rgba(_one_path(inputs, "measured"))
         elif node.config.measure > count:
             raise ValueError(f"There is no frame {node.config.measure} to measure, there are {count} frames")
         else:
-            measured = _load(images.paths[node.config.measure - 1]) if node.config.measure else None
-        reference = _load(_one_path(inputs, "reference"))
+            measured = load_rgba(images.paths[node.config.measure - 1]) if node.config.measure else None
+        references = image_paths(inputs["reference"][0])
+        if len(references) > 1 and (measured is not None or len(references) != count):
+            raise ValueError(f"Use one reference or {count} matching references with Measure 0 and no measured picture")
+        reference = load_rgba(references[0]) if len(references) == 1 else None
         table = None if measured is None else match_frame_colors(measured, reference, node.config.strength)
         chosen = parse_picks(node.config.frames, count) if node.config.frames else range(1, count + 1)
-        finish = lambda number, frame: frame if number not in chosen else frame.point(
-            table or match_frame_colors(frame, reference, node.config.strength))
+
+        def finish(number, frame):
+            if number not in chosen:
+                return frame
+            if table is not None:
+                return frame.point(table)
+            target = reference if reference is not None else load_rgba(references[number - 1])
+            return frame.point(match_frame_colors(frame, target, node.config.strength))
+    elif isinstance(node, RefineFramesNode):
+        guides = [image_paths(item) for item in inputs.get("guide", ())]
+        if any(len(paths) != count for paths in guides):
+            raise ValueError(f"Each guide needs the same {count} poses as the input")
+
+        def finish(number, frame):
+            return refine_frame(frame, [load_rgba(paths[number - 1]) for paths in guides], node.config)
+    elif isinstance(node, TransferDetailsNode):
+        donors = one_artifact(inputs, "details", ImageSequenceArtifact).paths
+        references = one_artifact(inputs, "reference", ImageSequenceArtifact).paths
+        if not len(donors) == len(references) == count:
+            raise ValueError(f"Details and reference each need the same {count} poses as the input")
+        changes = []
+        report = {"pixels_transferred": changes}
+
+        def finish(number, frame):
+            output, changed = transfer_details(frame, _load_as_is(donors[number - 1]),
+                                                load_rgba(references[number - 1]), node.config)
+            changes.append(changed)
+            return output
     elif isinstance(node, ApplyPaletteNode):
-        colors = palette_colors(_load(_one_path(inputs, "palette")))
-        finish = lambda number, frame: apply_palette(frame, colors)
+        finish = lambda number, frame: palette.apply(frame, node.config.despeckle)
     elif isinstance(node, OverlayPartNode):
         placements = parse_placements(node.config.placements, count)
-        part = _load(_one_path(inputs, "part"))
+        part = load_rgba(_one_path(inputs, "part"))
         rotations = {}
         parts = {}
         for number, place in placements.items():
@@ -206,8 +241,7 @@ def finish_frames(
         raise TypeError(f"not a frame finishing node: {node.kind}")
 
     outputs = []
-    # Only cutting leaves indexed frames as they are.
-    load = _load_as_is if isinstance(node, TrimFramesNode) else _load
+    load = _load_as_is if isinstance(node, (TrimFramesNode, TransferDetailsNode)) else load_rgba
     for number, path in enumerate(images.paths, 1):
         output = staging / f"frame-{number}.png"
         try:
@@ -215,7 +249,7 @@ def finish_frames(
         except ValueError as error:
             raise ValueError(f"Frame {number}: {error}") from error
         outputs.append(output)
-    return {"images": GeneratedNodeOutput(ArtifactType.IMAGE_SEQUENCE, tuple(outputs))}
+    return {"images": GeneratedNodeOutput(ArtifactType.IMAGE_SEQUENCE, tuple(outputs), report=report)}
 
 
 def _one_path(inputs: Mapping[str, Sequence[WorkflowArtifact]], port: str) -> str:

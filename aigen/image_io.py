@@ -29,6 +29,11 @@ def open_image(path: Path, *, expected_sha256: str | None = None,
             yield image
 
 
+def load_rgba(path: str | Path) -> Image.Image:
+    with open_image(Path(path)) as image:
+        return image.convert("RGBA")
+
+
 def oriented_image_size(image: Image.Image) -> tuple[int, int]:
     """Read display dimensions, including any EXIF orientation."""
     if image.getexif().get(274) in (5, 6, 7, 8):

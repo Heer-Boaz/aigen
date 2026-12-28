@@ -43,7 +43,8 @@ from aigen.workflow_graph import (
     ImagesToFramesNode, InspectSpriteSheetNode, SplitSpriteSheetNode, FitFramesNode,
     PackSpriteSheetNode, InspectFramesNode, CompareFramesNode, CheckFootingNode, CompareAnimationsNode, ComparisonGridNode,
     SpriteLineupNode, AnimationGridNode,
-    CutOutFramesNode, ScaleFramesNode, TurnFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
+    CutOutFramesNode, ScaleFramesNode, TurnFramesNode, NudgeFramesNode, MatchFrameColorsNode,
+    RefineFramesNode, TransferDetailsNode, SelectVariantsNode, MakePaletteNode,
     ApplyPaletteNode, OverlayPartNode, TrimFramesNode, PickFramesNode, TimeFramesNode, ExportFramesNode, ExportGifNode,
     FramePostprocessNode,
     IllustrationUpscaleConfig,
@@ -179,6 +180,12 @@ def create_workflow_node(
             return NudgeFramesNode(**common)
         case NodeKind.MATCH_FRAME_COLORS:
             return MatchFrameColorsNode(**common)
+        case NodeKind.REFINE_FRAMES:
+            return RefineFramesNode(**common)
+        case NodeKind.TRANSFER_DETAILS:
+            return TransferDetailsNode(**common)
+        case NodeKind.SELECT_VARIANTS:
+            return SelectVariantsNode(**common)
         case NodeKind.MAKE_PALETTE:
             return MakePaletteNode(**common)
         case NodeKind.APPLY_PALETTE:

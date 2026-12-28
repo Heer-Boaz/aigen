@@ -66,7 +66,10 @@ def workflow_node_provenance(node: WorkflowNode, config: CompiledNodeConfig | No
     if isinstance(node, CutOutFramesNode):
         return _segmentation_provenance("cut-out-frames", "anime")
     if isinstance(node, AnimationNode):
-        revision = "2" if node.kind in (NodeKind.INSPECT_FRAMES, NodeKind.COMPARE_FRAMES, NodeKind.CHECK_FOOTING, NodeKind.OVERLAY_PART, NodeKind.TRIM_FRAMES) else "1"
+        revision = "2" if node.kind in (
+            NodeKind.INSPECT_FRAMES, NodeKind.COMPARE_FRAMES, NodeKind.CHECK_FOOTING, NodeKind.OVERLAY_PART,
+            NodeKind.TRIM_FRAMES, NodeKind.SCALE_FRAMES, NodeKind.SELECT_VARIANTS, NodeKind.TRANSFER_DETAILS,
+        ) else "1"
         return _provenance(backend=_component(node.kind.value, revision))
     if isinstance(node, (CharacterEditNode, CharacterRefineNode)):
         return _character_edit_provenance(node, config)

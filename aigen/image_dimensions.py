@@ -4,6 +4,11 @@ from math import gcd, log, sqrt
 from typing import Sequence
 
 
+def pivot_point(size: tuple[int, int], pivot: str) -> tuple[int, int]:
+    """The middle of the bottom edge or the middle of the whole frame."""
+    return size[0] // 2, size[1] if pivot == "bottom" else size[1] // 2
+
+
 def size_within_bounds(width: int, height: int, max_width: int, max_height: int) -> tuple[int, int]:
     """Scale proportionally to the limiting dimension. Zero leaves one axis free."""
     if not max_height or (max_width and max_width * height <= max_height * width):

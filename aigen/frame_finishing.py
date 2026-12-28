@@ -7,7 +7,11 @@ import math
 import re
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageOps
+from PIL import Image, ImageDraw, ImageOps
+
+from aigen.frame_resampling import FrameSampler
+from aigen.image_dimensions import pivot_point
+from aigen.workflow_graph import ScaleFramesConfig
 
 
 @dataclass(frozen=True)
@@ -130,39 +134,6 @@ def parse_turns(text: str, frames: int | None = None) -> dict[int, float]:
     return turns
 
 
-def pivot_point(size: tuple[int, int], pivot: str) -> tuple[int, int]:
-    """The point that a game draws a frame by: the middle of its bottom edge or of the whole frame."""
-    return size[0] // 2, size[1] if pivot == "bottom" else size[1] // 2
-
-
-def scale_frame(image: Image.Image, factor: float, sharpen: int, threshold: int, pivot: str | None = None) -> Image.Image:
-    """The `pivot` stays exactly between two pixels, at every size and factor."""
-    if pivot is None:
-        size = max(1, round(image.width * factor)), max(1, round(image.height * factor))
-        return _averaged(image, size, (0, 0, *image.size), sharpen, threshold)
-    x, y = pivot_point(image.size, pivot)
-    half, rise = math.ceil((image.width - x) * factor), math.ceil(max(y, image.height - y) * factor)
-    middle, above = math.ceil(half / factor), math.ceil(rise / factor)
-    sides = 1 if pivot == "bottom" else 2
-    around = Image.new("RGBA", (2 * middle, sides * above))
-    around.paste(image, (middle - x, above - y))
-    box = middle - half / factor, above - rise / factor, middle + half / factor, above + (sides - 1) * rise / factor
-    return _averaged(around, (2 * half, sides * rise), box, sharpen, threshold)
-
-
-def _averaged(image: Image.Image, size: tuple[int, int], box: tuple[float, float, float, float],
-              sharpen: int, threshold: int) -> Image.Image:
-    """Average whole areas, without color from transparent pixels, and keep a hard edge."""
-    pixels = np.asarray(image.convert("RGBA"), dtype=np.float32)
-    alpha = pixels[..., 3:] / 255
-    planes = np.moveaxis(np.concatenate([pixels[..., :3] * alpha, alpha], 2), 2, 0)
-    small = np.stack([np.asarray(Image.fromarray(plane).resize(size, Image.Resampling.BOX, box)) for plane in planes], 2)
-    color = small[..., :3] / np.maximum(small[..., 3:], 1e-6)
-    result = np.concatenate([color, np.where(small[..., 3:] * 255 >= threshold - 0.5, 255, 0)], 2)
-    scaled = Image.fromarray(np.clip(result + 0.5, 0, 255).astype(np.uint8))
-    return scaled.filter(ImageFilter.UnsharpMask(1, sharpen, 0)) if sharpen else scaled
-
-
 def room_for(size: tuple[int, int], figure: Image.Image, x: int, y: int, pivot: str = "bottom") -> tuple[int, int, int]:
     """How much a frame has to grow on both sides, above and below to hold a figure at x y. The pivot stays in the middle.
 
@@ -261,19 +232,43 @@ def palette_colors(image: Image.Image) -> list[tuple[int, int, int]]:
     return colors
 
 
-def apply_palette(image: Image.Image, colors: Sequence[tuple[int, int, int]]) -> Image.Image:
-    """An indexed image with the nearest colors. Index 0 is transparent."""
-    flat = [channel for color in colors for channel in color]
-    palette = Image.new("P", (1, 1))
-    # The rest repeats the first color, or black would be chosen where the palette has none.
-    palette.putpalette(flat + list(colors[0]) * (256 - len(colors)))
-    image = image.convert("RGBA")
-    index = np.asarray(image.convert("RGB").quantize(palette=palette, dither=Image.Dither.NONE))
-    index = np.where(index < len(colors), index, 0) + 1
-    result = Image.fromarray(np.where(np.asarray(image)[..., 3] >= 128, index, 0).astype(np.uint8), "P")
-    result.putpalette([0, 0, 0, *flat])
-    result.info["transparency"] = 0
-    return result
+class FramePalette:
+    """One color lookup for a whole sequence. Export index 0 is transparent."""
+
+    def __init__(self, colors: Sequence[tuple[int, int, int]]):
+        self.count = len(colors)
+        flat = bytes(channel for color in colors for channel in color)
+        self.indexed = bytes(3) + flat
+        self.lookup = Image.new("P", (1, 1))
+        # Fill unused entries with the first color so they cannot introduce black.
+        self.lookup.putpalette(flat + bytes(colors[0]) * (256 - self.count))
+
+    def apply(self, image: Image.Image, despeckle: int = 0) -> Image.Image:
+        if image.mode != "RGBA":
+            image = image.convert("RGBA")
+        indices = np.asarray(image.convert("RGB").quantize(palette=self.lookup, dither=Image.Dither.NONE))
+        indices = np.where(indices < self.count, indices, 0) + 1
+        indices[np.asarray(image)[..., 3] < 128] = 0
+        if despeckle:
+            self._despeckle(indices, despeckle)
+        result = Image.fromarray(indices)
+        result.putpalette(self.indexed)
+        result.info["transparency"] = 0
+        return result
+
+    def _despeckle(self, indices: np.ndarray, limit: int) -> None:
+        """Only isolated pixels may change. A majority is the median in any palette order."""
+        from scipy.ndimage import median_filter
+        candidate = median_filter(indices, size=3, mode="constant")
+        y, x = np.nonzero((indices != candidate) & (indices != 0) & (candidate != 0))
+        old, new = indices[y, x], candidate[y, x]
+        neighbors = np.lib.stride_tricks.sliding_window_view(np.pad(indices, 1), (3, 3))[y, x]
+        isolated = (neighbors == old[:, None, None]).sum(axis=(1, 2)) == 1
+        majority = (neighbors == new[:, None, None]).sum(axis=(1, 2)) >= 5
+        colors = np.frombuffer(self.indexed, dtype=np.uint8).reshape(-1, 3).astype(np.int32)
+        close = ((colors[old] - colors[new]) ** 2).sum(axis=1) <= 3 * limit ** 2
+        change = isolated & majority & close
+        indices[y[change], x[change]] = new[change]
 
 
 def turned_part(part: Image.Image, place: PartPlacement, factor: float, sharpen: int) -> Image.Image:
@@ -287,6 +282,7 @@ def turned_part(part: Image.Image, place: PartPlacement, factor: float, sharpen:
     x, y = (round(place.at[0]) - box[0], round(place.at[1]) - box[1]) if place.at else (0, 0)
     if place.mirror:
         part, x = ImageOps.mirror(part), part.width - x
+    config = ScaleFramesConfig(factor=factor, sharpen=sharpen)
     if place.at:
         # Between the same pixels at every angle, or the part would shiver while it turns.
         reach = math.hypot(max(x, part.width - x), max(y, part.height - y))
@@ -295,9 +291,9 @@ def turned_part(part: Image.Image, place: PartPlacement, factor: float, sharpen:
         around = Image.new("RGBA", (2 * middle, 2 * middle))
         around.paste(part, (middle - x, middle - y))
         near, far = middle - half / factor, middle + half / factor
-        return _averaged(around.rotate(place.angle, Image.Resampling.BICUBIC), (2 * half, 2 * half),
-                         (near, near, far, far), sharpen, 128)
-    return scale_frame(part.rotate(place.angle, Image.Resampling.BICUBIC, expand=True), factor, sharpen, 128)
+        region = (2 * half, 2 * half), (near, near, far, far)
+        return FrameSampler(around.rotate(place.angle, Image.Resampling.BICUBIC), config, region=region).render()
+    return FrameSampler(part.rotate(place.angle, Image.Resampling.BICUBIC, expand=True), config).render()
 
 
 def part_corner(size: tuple[int, int], part: Image.Image, place: PartPlacement, pivot: str = "bottom") -> tuple[int, int]:

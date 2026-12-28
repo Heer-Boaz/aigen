@@ -71,6 +71,9 @@ class NodeKind(StrEnum):
     CUT_OUT_FRAMES = "cut-out-frames"
     NUDGE_FRAMES = "nudge-frames"
     MATCH_FRAME_COLORS = "match-frame-colors"
+    REFINE_FRAMES = "refine-frames"
+    TRANSFER_DETAILS = "transfer-details"
+    SELECT_VARIANTS = "select-variants"
     MAKE_PALETTE = "make-palette"
     APPLY_PALETTE = "apply-palette"
     OVERLAY_PART = "overlay-part"
@@ -382,7 +385,7 @@ class FitFramesConfig(WorkflowModel):
     height: int = Field(default=128, ge=0)
     anchor: Literal["canvas", "canvas-bottom", "center", "centroid", "bottom", "base", "top"] = "canvas"
     floor: Literal["none", "each", "all"] = "none"
-    resample: Literal["nearest", "box", "lanczos"] = "nearest"
+    resample: Literal["none", "nearest", "box", "lanczos"] = "nearest"
     padding: int = Field(default=0, ge=0)
     base_rows: int = Field(default=4, gt=0)
     threshold: int = Field(default=1, ge=1, le=255)
@@ -466,6 +469,12 @@ class AnimationGridConfig(WorkflowModel):
 class ScaleFramesConfig(WorkflowModel):
     factor: float = Field(default=0.25, gt=0, allow_inf_nan=False)
     pixel_aspect: str = "1:1"
+    resample: Literal["box", "area", "nearest", "bilinear", "hamming", "bicubic", "lanczos"] = "box"
+    gamma: float = Field(default=1, gt=0, allow_inf_nan=False)
+    contrast: Literal["none", "rgb", "joint"] = "none"
+    edge_ink: float = Field(default=0, ge=0, allow_inf_nan=False)
+    grid: Literal["fixed", "shared", "sequence", "loop"] = "fixed"
+    focus: str = ""
     sharpen: int = Field(default=60, ge=0)
     threshold: int = Field(default=128, ge=1, le=255)
     mirror: bool = False
@@ -493,13 +502,37 @@ class MatchFrameColorsConfig(WorkflowModel):
     frames: str = ""
 
 
+class RefineFramesConfig(WorkflowModel):
+    radius: int = Field(default=1, ge=0)
+    sigma: float = Field(default=28, gt=0, allow_inf_nan=False)
+    mix: float = Field(default=0, ge=0, le=1)
+    ink: float = Field(default=0, ge=0, le=1)
+
+
+class TransferDetailsConfig(WorkflowModel):
+    threshold: float = Field(default=14, ge=0, le=255)
+    min_contrast: float = Field(default=0, ge=0, allow_inf_nan=False)
+
+
+class SelectVariantsConfig(WorkflowModel):
+    names: str = ""
+    mode: Literal["shared", "sequence", "loop"] = "loop"
+    focus: str = ""
+    ignore_outline: bool = False
+    detail: float = Field(default=0.25, ge=0, allow_inf_nan=False)
+    grain: float = Field(default=1, ge=0, allow_inf_nan=False)
+    stability: float = Field(default=1, ge=0, allow_inf_nan=False)
+    switch_cost: float = Field(default=0.25, ge=0, allow_inf_nan=False)
+    pins: str = ""
+
+
 class MakePaletteConfig(WorkflowModel):
     colors: int = Field(default=255, ge=1, le=255)
     bits: int = Field(default=8, ge=1, le=8)
 
 
 class ApplyPaletteConfig(WorkflowModel):
-    pass
+    despeckle: int = Field(default=0, ge=0, le=255)
 
 
 class OverlayPartConfig(WorkflowModel):
@@ -546,7 +579,8 @@ AnimationConfig: TypeAlias = (
     ImagesToFramesConfig | InspectSpriteSheetConfig | SplitSpriteSheetConfig | FitFramesConfig
     | PackSpriteSheetConfig | InspectFramesConfig | CompareFramesConfig | CheckFootingConfig | CompareAnimationsConfig
     | ComparisonGridConfig | SpriteLineupConfig | AnimationGridConfig
-    | CutOutFramesConfig | ScaleFramesConfig | TurnFramesConfig | NudgeFramesConfig | MatchFrameColorsConfig | MakePaletteConfig
+    | CutOutFramesConfig | ScaleFramesConfig | TurnFramesConfig | NudgeFramesConfig | MatchFrameColorsConfig
+    | RefineFramesConfig | TransferDetailsConfig | SelectVariantsConfig | MakePaletteConfig
     | ApplyPaletteConfig | OverlayPartConfig | TrimFramesConfig | PickFramesConfig | TimeFramesConfig | ExportFramesConfig
     | ExportGifConfig
 )
@@ -776,6 +810,21 @@ class MatchFrameColorsNode(WorkflowNodeBase):
     config: MatchFrameColorsConfig = Field(default_factory=MatchFrameColorsConfig)
 
 
+class RefineFramesNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.REFINE_FRAMES] = NodeKind.REFINE_FRAMES
+    config: RefineFramesConfig = Field(default_factory=RefineFramesConfig)
+
+
+class TransferDetailsNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.TRANSFER_DETAILS] = NodeKind.TRANSFER_DETAILS
+    config: TransferDetailsConfig = Field(default_factory=TransferDetailsConfig)
+
+
+class SelectVariantsNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.SELECT_VARIANTS] = NodeKind.SELECT_VARIANTS
+    config: SelectVariantsConfig = Field(default_factory=SelectVariantsConfig)
+
+
 class MakePaletteNode(WorkflowNodeBase):
     kind: Literal[NodeKind.MAKE_PALETTE] = NodeKind.MAKE_PALETTE
     config: MakePaletteConfig = Field(default_factory=MakePaletteConfig)
@@ -820,7 +869,8 @@ AnimationNode: TypeAlias = (
     ImagesToFramesNode | InspectSpriteSheetNode | SplitSpriteSheetNode | FitFramesNode
     | PackSpriteSheetNode | InspectFramesNode | CompareFramesNode | CheckFootingNode | CompareAnimationsNode
     | ComparisonGridNode | SpriteLineupNode | AnimationGridNode
-    | CutOutFramesNode | ScaleFramesNode | TurnFramesNode | NudgeFramesNode | MatchFrameColorsNode | MakePaletteNode
+    | CutOutFramesNode | ScaleFramesNode | TurnFramesNode | NudgeFramesNode | MatchFrameColorsNode
+    | RefineFramesNode | TransferDetailsNode | SelectVariantsNode | MakePaletteNode
     | ApplyPaletteNode | OverlayPartNode | TrimFramesNode | PickFramesNode | TimeFramesNode
     | ExportFramesNode | ExportGifNode
 )
@@ -834,7 +884,8 @@ class FramePostprocessNode(WorkflowNodeBase):
 # Pixel transforms reuse cached frame files with the current input timing and audio.
 FramePixelTransform: TypeAlias = (
     FramePostprocessNode | CutOutFramesNode | FitFramesNode | ScaleFramesNode | TurnFramesNode | NudgeFramesNode
-    | MatchFrameColorsNode | OverlayPartNode | TrimFramesNode | ApplyPaletteNode
+    | MatchFrameColorsNode | RefineFramesNode | TransferDetailsNode | SelectVariantsNode
+    | OverlayPartNode | TrimFramesNode | ApplyPaletteNode
 )
 
 
@@ -1188,7 +1239,8 @@ NODE_DEFINITIONS = MappingProxyType(
         ),
         NodeKind.SCALE_FRAMES: NodeDefinition(
             kind=NodeKind.SCALE_FRAMES, label="Scale frames",
-            inputs=(_FRAMES_INPUT,), outputs=(_SEQUENCE_OUTPUT,),
+            inputs=(_FRAMES_INPUT, PortDefinition("palette", (ArtifactType.IMAGE,), label="Palette")),
+            outputs=(_SEQUENCE_OUTPUT,),
         ),
         NodeKind.NUDGE_FRAMES: NodeDefinition(
             kind=NodeKind.NUDGE_FRAMES, label="Nudge frames",
@@ -1198,6 +1250,24 @@ NODE_DEFINITIONS = MappingProxyType(
             kind=NodeKind.MATCH_FRAME_COLORS, label="Match frame colors",
             inputs=(_FRAMES_INPUT, PortDefinition("reference", _ONE_PICTURE, required=True, label="Reference"),
                     PortDefinition("measured", _ONE_PICTURE, label="Measured picture")),
+            outputs=(_SEQUENCE_OUTPUT,),
+        ),
+        NodeKind.REFINE_FRAMES: NodeDefinition(
+            kind=NodeKind.REFINE_FRAMES, label="Refine frames",
+            inputs=(_FRAMES_INPUT, PortDefinition("guide", (ArtifactType.IMAGE_SEQUENCE,), multiple=True, label="Guides")),
+            outputs=(_SEQUENCE_OUTPUT,),
+        ),
+        NodeKind.TRANSFER_DETAILS: NodeDefinition(
+            kind=NodeKind.TRANSFER_DETAILS, label="Transfer details",
+            inputs=(_FRAMES_INPUT,
+                    PortDefinition("details", (ArtifactType.IMAGE_SEQUENCE,), required=True, label="Details"),
+                    PortDefinition("reference", (ArtifactType.IMAGE_SEQUENCE,), required=True, label="Reference")),
+            outputs=(_SEQUENCE_OUTPUT,),
+        ),
+        NodeKind.SELECT_VARIANTS: NodeDefinition(
+            kind=NodeKind.SELECT_VARIANTS, label="Select variants",
+            inputs=(PortDefinition("images", (ArtifactType.IMAGE_SEQUENCE,), required=True, label="Reference"),
+                    PortDefinition("variants", (ArtifactType.IMAGE_SEQUENCE,), required=True, multiple=True, label="Variants")),
             outputs=(_SEQUENCE_OUTPUT,),
         ),
         NodeKind.MAKE_PALETTE: NodeDefinition(
