@@ -380,8 +380,11 @@ no color. Use spatially corresponding images for this operation.
    for a suffix, and choose PNG, WebP or JPEG to change format. WebP conversion
    is lossless. JPEG conversion is lossy and rejects transparent pixels.
 4. Save and press **F5**, or run `aigen workflow run --input flow.json`.
-   Directory paths are relative to the workflow file. Unsaved workflows and
-   existing single-file source paths use the project root.
+   All relative node paths start in the workflow file's folder. This includes
+   images, video, audio, reference packs, LoRAs, directories and exports.
+   Absolute paths stay fixed. The editor uses the project root for unsaved
+   documents. After saving, the file picker records paths relative to the
+   workflow so you can move a folder containing a workflow and its assets.
 
 The run checks for duplicate and existing output paths before starting.
 Use a fresh destination to repeat an export. Each file is published atomically.

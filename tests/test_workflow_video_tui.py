@@ -30,8 +30,8 @@ class WorkflowVideoUITests(unittest.IsolatedAsyncioTestCase):
             video.write_bytes(b"browser selection fixture")
             audio.write_bytes(b"browser selection fixture")
             graph = WorkflowGraph(name="Media inputs", nodes=(
-                VideoSourceNode(id="video", title="Video", config=VideoSourceConfig(path=str(root / "old.mp4"))),
-                AudioSourceNode(id="audio", title="Audio", config=AudioSourceConfig(path=str(root / "old.wav"))),
+                VideoSourceNode(id="video", title="Video", config=VideoSourceConfig(path="old.mp4")),
+                AudioSourceNode(id="audio", title="Audio", config=AudioSourceConfig(path="old.wav")),
             ), connections=())
             async with open_editor(graph, root) as (app, editor, pilot, document):
                 for node_id, chosen in (("video", video), ("audio", audio)):
@@ -45,7 +45,9 @@ class WorkflowVideoUITests(unittest.IsolatedAsyncioTestCase):
                     browser.query_one("#browser-list", DataTable).move_cursor(row=index)
                     self.assertTrue(await pilot.click("#browser-select"))
                     await pilot.pause()
-                    self.assertEqual(app.workflow_buffer.document.node(node_id).config.path, str(chosen))
+                    saved_path = app.workflow_buffer.document.node(node_id).config.path
+                    self.assertEqual(saved_path, chosen.name)
+                    self.assertEqual(document.parent / saved_path, chosen)
                 await pilot.press("ctrl+s")
                 await pilot.pause()
                 from aigen.workflow_document_io import load_workflow_document

@@ -2,7 +2,7 @@
   "workflow_id": "example-xpixel",
   "name": "XPixel outlines and transparency",
   "nodes": [
-    {"id": "sheet", "title": "Source sheet", "layout": {"x": 4, "y": 11}, "config": {"path": "assets/workflows/animation-coin.png"}, "kind": "image-source"},
+    {"id": "sheet", "title": "Source sheet", "layout": {"x": 4, "y": 11}, "config": {"path": "animation-coin.png"}, "kind": "image-source"},
     {"id": "cut", "title": "Cut the sheet", "layout": {"x": 50, "y": 11}, "kind": "split-sprite-sheet", "config": {"columns": 4, "rows": 3, "mode": "grid", "fps": 12}},
     {"id": "sample", "title": "Choose three frames", "layout": {"x": 96, "y": 11}, "config": {"frames": "1 3 6"}, "kind": "pick-frames"},
     {"id": "thin", "title": "Thin outline", "layout": {"x": 142, "y": 2}, "config": {"long_side": 32, "outline": 2, "transparency": "auto", "seed": 42, "model": "xpixel-flux2", "seed_mode": "fixed"}, "kind": "frame-postprocess"},

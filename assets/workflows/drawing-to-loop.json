@@ -2,7 +2,7 @@
   "workflow_id": "example-drawing-to-loop",
   "name": "Let a drawing walk in a loop",
   "nodes": [
-    {"id": "drawing", "kind": "image-source", "title": "The figure", "layout": {"x": 2, "y": 8}, "config": {"path": "assets/characters/jillian/old/side-full.png"}},
+    {"id": "drawing", "kind": "image-source", "title": "The figure", "layout": {"x": 2, "y": 8}, "config": {"path": "../characters/jillian/old/side-full.png"}},
     {"id": "video", "kind": "animegen-i2v", "title": "From standing to walking", "layout": {"x": 44, "y": 2}, "config": {"prompt": "She walks to the left.", "seed": 1, "frames": 49, "fps": 16, "sampling": "lightning-8", "steps": 8, "precision": "fp8"}},
     {"id": "frames", "kind": "extract-video-frames", "title": "Look for a pose in full stride", "layout": {"x": 86, "y": 2}},
     {"id": "pose", "kind": "pick-frames", "title": "The number of that pose", "layout": {"x": 128, "y": 2}, "config": {"frames": "36"}},

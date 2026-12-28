@@ -2,7 +2,7 @@
   "workflow_id": "example-animation-gif",
   "name": "Export a GIF at two speeds",
   "nodes": [
-    {"id": "sheet", "kind": "image-source", "title": "Sprite sheet", "layout": {"x": 2, "y": 14}, "config": {"path": "assets/workflows/animation-coin.png"}},
+    {"id": "sheet", "kind": "image-source", "title": "Sprite sheet", "layout": {"x": 2, "y": 14}, "config": {"path": "animation-coin.png"}},
     {"id": "split", "kind": "split-sprite-sheet", "title": "Twelve poses", "layout": {"x": 44, "y": 14}, "config": {"columns": 4, "rows": 3}},
     {"id": "fit", "kind": "fit-frames", "title": "Align and scale", "layout": {"x": 86, "y": 14}, "config": {"width": 96, "height": 96, "anchor": "bottom", "padding": 9}},
     {"id": "normal", "kind": "time-frames", "title": "One turn per second", "layout": {"x": 128, "y": 2}, "config": {"fps": 60, "holds": "5"}},

@@ -106,7 +106,7 @@ class FramePlayerTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(name=name), TemporaryDirectory() as directory:
                 root = Path(directory)
                 doc = load_workflow_document(examples / f"animation-{name}.json")
-                run = execute_workflow(compile_workflow_run(doc, target_node_ids=("compare",)),
+                run = execute_workflow(compile_workflow_run(doc, target_node_ids=("compare",), base_dir=examples),
                                        runs_root=root / "runs", progress=SILENT_STATUS)
                 async with open_editor(doc, root, size=(112, 33)) as (app, editor, pilot, filename):
                     result = WorkflowResults(doc, "compare", root / "runs")

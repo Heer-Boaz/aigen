@@ -37,8 +37,11 @@ for the last command to avoid replacing an existing file.
   --input-dir assets/workflows/animation-input --target pack --output-dir out
 ```
 
-Individual image paths resolve from the project root. Directory paths in a
-document resolve from its own folder. The CLI overrides leave the graph intact.
+All relative paths in a saved workflow start in its folder. Move the JSON
+and its inputs together to run the same workflow elsewhere. In Python,
+`Flow.run()` uses the directory where you created the flow until you call
+`Flow.save(path)`. Further runs use the saved file's directory. The CLI
+overrides leave the graph intact.
 
 ## Pixel art with XPixel
 
@@ -462,10 +465,10 @@ plain background, with room around it: a figure that walks out of the picture
 is lost.
 
 ```bash
-W="--input assets/workflows/drawing-to-loop.json --set drawing.path=hero_side.png"
-.venv/bin/aigen workflow run $W --set "video.prompt=He walks to the left." --save frames=/tmp/frames.png
+flow=(--input assets/workflows/drawing-to-loop.json --set "drawing.path=$PWD/hero_side.png")
+.venv/bin/aigen workflow run "${flow[@]}" --set "video.prompt=He walks to the left." --save frames=/tmp/frames.png
 # choose the pose with the widest stride, here number 36
-.venv/bin/aigen workflow run $W --set "video.prompt=He walks to the left." --set pose.frames=36 \
+.venv/bin/aigen workflow run "${flow[@]}" --set "video.prompt=He walks to the left." --set pose.frames=36 \
   --set "loop-1.prompt=He keeps walking in place, facing left." \
   --save loop-1=hero_walk.mp4 --save loop-frames-1=/tmp/loop.png
 ```

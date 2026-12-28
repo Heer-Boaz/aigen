@@ -364,8 +364,16 @@ def animation_workflow_template() -> WorkflowGraph:
     from aigen.runtime_profiles import PROJECT_ROOT
     from aigen.workflow_document_io import load_workflow_document
 
-    sample = load_workflow_document(PROJECT_ROOT / "assets/workflows/animation-sheet.json")
-    return WorkflowGraph(name=sample.name, nodes=sample.nodes, connections=sample.connections)
+    path = PROJECT_ROOT / "assets/workflows/animation-sheet.json"
+    sample = load_workflow_document(path)
+    # A new document can be saved anywhere. Its example art stays with the template.
+    nodes = []
+    for node in sample.nodes:
+        if isinstance(node, ImageSourceNode):
+            config = node.config.model_copy(update={"path": str(path.parent / node.config.path)})
+            node = node.model_copy(update={"config": config})
+        nodes.append(node)
+    return WorkflowGraph(name=sample.name, nodes=tuple(nodes), connections=sample.connections)
 
 
 def character_workflow_template() -> WorkflowGraph:

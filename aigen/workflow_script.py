@@ -53,6 +53,7 @@ class Step:
 class Flow:
     def __init__(self, name: str) -> None:
         self.name = name
+        self._base_dir = Path.cwd()
         self._nodes: list[WorkflowNode] = []
         self._wires: list[WorkflowConnection] = []
         self._kinds: Counter[str] = Counter()
@@ -85,15 +86,17 @@ class Flow:
             node.model_copy(update={"layout": places[node.id]}) for node in graph.nodes)})
 
     def save(self, path: str | Path) -> None:
-        save_workflow_document(self.document, Path(path))
+        target = Path(path).expanduser().resolve()
+        save_workflow_document(self.document, target)
+        self._base_dir = target.parent
 
     def run(self, *targets: Step, save: Mapping[Step, str | Path] | None = None,
             runs_root: Path = DEFAULT_WORKFLOW_RUNS_ROOT) -> WorkflowRunResult:
-        """Run the targets, or what is to be saved, or everything. Directories count from the current one."""
+        """Resolve node paths from the saved document or, before saving, the creation directory."""
         wanted = [(step.output(), Path(path)) for step, path in (save or {}).items()]
         node_ids = list(dict.fromkeys([step.node_id for step in targets] + [port.node_id for port, _ in wanted]))
         result = execute_workflow(
-            compile_workflow_run(self.document, target_node_ids=node_ids or None, base_dir=Path.cwd()),
+            compile_workflow_run(self.document, target_node_ids=node_ids or None, base_dir=self._base_dir),
             runs_root=runs_root, progress=SILENT_STATUS,
         )
         save_results(result.node_manifests, wanted)

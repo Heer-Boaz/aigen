@@ -2,7 +2,7 @@
   "workflow_id": "example-animation-sheet",
   "name": "Sprite animation",
   "nodes": [
-    {"id": "sheet", "kind": "image-source", "title": "Sprite sheet", "layout": {"x": 2, "y": 14}, "config": {"path": "assets/workflows/animation-coin.png"}},
+    {"id": "sheet", "kind": "image-source", "title": "Sprite sheet", "layout": {"x": 2, "y": 14}, "config": {"path": "animation-coin.png"}},
     {"id": "regions", "kind": "inspect-sprite-sheet", "title": "Check cutting order", "layout": {"x": 44, "y": 2}, "config": {}},
     {"id": "split", "kind": "split-sprite-sheet", "title": "Split frames", "layout": {"x": 44, "y": 14}, "config": {"columns": 4, "rows": 3, "mode": "grid", "fps": 12}},
     {"id": "fit", "kind": "fit-frames", "title": "Align and scale", "layout": {"x": 86, "y": 14}, "config": {"width": 96, "height": 96, "anchor": "bottom", "padding": 9, "resample": "nearest"}},

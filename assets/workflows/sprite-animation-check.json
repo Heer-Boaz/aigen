@@ -2,7 +2,7 @@
   "workflow_id": "example-sprite-animation-check",
   "name": "Judge a sprite animation",
   "nodes": [
-    {"id": "walk-sheet", "kind": "image-source", "title": "Walk sheet", "layout": {"x": 2, "y": 14}, "config": {"path": "../gamecart-2023/dev/masters/eila_walk_12_model.png"}},
+    {"id": "walk-sheet", "kind": "image-source", "title": "Walk sheet", "layout": {"x": 2, "y": 14}, "config": {"path": "../../../gamecart-2023/dev/masters/eila_walk_12_model.png"}},
     {"id": "walk-split", "kind": "split-sprite-sheet", "title": "Split walk", "layout": {"x": 44, "y": 14}, "config": {"columns": 4, "rows": 3, "mode": "components"}},
     {"id": "walk-align", "kind": "fit-frames", "title": "Feet on one spot", "layout": {"x": 86, "y": 14}, "config": {"width": 0, "height": 0, "anchor": "base", "base_rows": 32, "threshold": 128}},
     {"id": "walk-scale", "kind": "scale-frames", "title": "Game size", "layout": {"x": 128, "y": 14}, "config": {"factor": 0.32}},

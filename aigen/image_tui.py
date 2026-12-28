@@ -1280,11 +1280,10 @@ class ImageGenerationApp(App[None]):
         directory = isinstance(node, (ImageExportNode, ExportFramesNode, ExportGifNode)) or (
             isinstance(node, ImageSourceNode) and node.config.mode == "directory"
         )
-        value = event.current_value
+        value = str(self._workflow_base_dir() / Path(event.current_value).expanduser())
         if directory:
             title = "Select image directory" if isinstance(node, ImageSourceNode) else "Select output directory"
             extensions = frozenset()
-            value = str(self._workflow_base_dir() / Path(value).expanduser())
         elif isinstance(node, ImageSourceNode):
             title = "Select image"
             extensions = IMAGE_EXTENSIONS
@@ -1313,7 +1312,7 @@ class ImageGenerationApp(App[None]):
             lambda path: self._apply_workflow_browsed_path(
                 event.node_id,
                 event.field_name,
-                path, directory,
+                path,
             ),
         )
 
@@ -1326,14 +1325,11 @@ class ImageGenerationApp(App[None]):
         node_id: str,
         field_name: str,
         path: Path | None,
-        directory: bool,
     ) -> None:
         if path is None or self.workflow_editor is None:
             return
-        if directory:
+        if self.workflow_buffer.document_path is not None:
             path = Path(os.path.relpath(path, self._workflow_base_dir()))
-        else:
-            path = Path(display_project_path(path))
         self.run_worker(
             self.workflow_editor.apply_browsed_path(
                 node_id,

@@ -8,6 +8,7 @@ from PIL import Image
 from aigen.cli import build_parser
 from aigen.image_tui_model import ImageEditForm
 from aigen.manifest_io import sha256_file
+from aigen.runtime_profiles import PROJECT_ROOT
 from aigen.workflow_artifacts import ImageArtifact, ReferencePackArtifact
 from aigen.workflow_compilation import compile_workflow
 from aigen.workflow_form_import import image_form_workflow
@@ -65,10 +66,10 @@ class WorkflowResultContractTests(unittest.TestCase):
             graph = image_form_workflow(form)
             self.assertEqual([node.config.seed for node in graph.nodes if isinstance(node, ImageEditNode)], [19, 7])
             wires = graph.incoming_connections()["edit"]["references"]
-            self.assertEqual([graph.node(wire.source.node_id).config.path for wire in wires],
-                             [str(source), "second.png", "assets/reference-packs/example.json"])
+            self.assertEqual([Path(graph.node(wire.source.node_id).config.path) for wire in wires],
+                             [source, PROJECT_ROOT / "second.png", PROJECT_ROOT / "assets/reference-packs/example.json"])
             lora = next(node for node in graph.nodes if isinstance(node, LoraSourceNode))
-            self.assertEqual((lora.config.path, lora.config.weight), ("weights.safetensors", 0.75))
+            self.assertEqual((Path(lora.config.path), lora.config.weight), (PROJECT_ROOT / "weights.safetensors", 0.75))
 
     def test_replaced_or_unverifiable_historical_inputs_never_show_current_pixels(self):
         with TemporaryDirectory() as directory:

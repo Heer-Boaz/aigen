@@ -12,8 +12,10 @@ from aigen.character_reference_pack import build_character_reference_pack, load_
 from aigen.manifest_io import copy_sha256, sha256_file
 from aigen.progress import SILENT_STATUS
 from aigen.workflow_compilation import compile_workflow_run
+from aigen.workflow_document_io import load_workflow_document
 from aigen.workflow_execution import execute_workflow, WorkflowExecutionError
 from aigen.workflow_graph import LoraSourceConfig, LoraSourceNode, ReferencePackConfig, ReferencePackNode, WorkflowGraph
+from aigen.workflow_script import Flow
 from aigen.workflow_sources import WorkflowSourceStore
 
 
@@ -22,6 +24,38 @@ class WorkflowSourceTests(unittest.TestCase):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+
+    def test_move_a_saved_flow_with_file_directory_and_export(self):
+        project = self.root / "art pack"
+        folder = project / "art"
+        folder.mkdir(parents=True)
+        Image.new("RGB", (4, 5), "blue").save(folder / "frame.png")
+        flow = Flow("Portable inputs")
+        first = flow.add("image-source", "first", path="art/frame.png")
+        batch = flow.add("image-source", "rest", mode="directory", path="art")
+        frames = flow.add("images-to-frames", images=[first, batch])
+        sheet = flow.add("pack-sprite-sheet", images=frames, columns=2)
+        flow.add("image-export", image=sheet, path="result", filename="both", replace=True)
+        flow.save(project / "sheet.json")
+        flow.run(runs_root=self.root / "runs")
+        with Image.open(project / "result/both.png") as result:
+            self.assertEqual(result.size, (8, 5))
+            self.assertEqual(result.getpixel((1, 1))[:3], (0, 0, 255))
+        moved = project.rename(self.root / "moved")
+        Image.new("RGB", (4, 5), "red").save(moved / "art/frame.png")
+        graph = load_workflow_document(moved / "sheet.json")
+        compiled = compile_workflow_run(graph, base_dir=moved)
+        execute_workflow(compiled, runs_root=self.root / "runs", progress=SILENT_STATUS)
+        with Image.open(moved / "result/both.png") as result:
+            for x in (1, 5):
+                self.assertEqual(result.getpixel((x, 1))[:3], (255, 0, 0))
+        self.assertFalse(project.exists())
+
+    def test_missing_local_file_never_uses_an_unrelated_project_file(self):
+        flow = Flow("Local only")
+        flow.add("image-source", path="assets/workflows/animation-coin.png")
+        with self.assertRaisesRegex(ValueError, "source file does not exist"):
+            compile_workflow_run(flow.document, base_dir=self.root)
 
     def test_capture_reuses_storage_without_recopy_and_detects_preserved_mtime_change(self):
         source = self.root / "input.bin"

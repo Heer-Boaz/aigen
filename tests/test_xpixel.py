@@ -50,8 +50,8 @@ class XPixelTests(unittest.TestCase):
         output = Image.new("RGBA", (target_long, target_long), (10, 90, 210, 0 if sbs else 255))
         return SimpleNamespace(image=output, grid_w=output.width, grid_h=output.height, is_sbs=sbs, scale=8)
 
-    def execute(self, graph):
-        compiled = compile_workflow_run(graph, base_dir=self.root)
+    def execute(self, graph, base_dir=None):
+        compiled = compile_workflow_run(graph, base_dir=base_dir or self.root)
         return execute_workflow(compiled, runs_root=self.root / "runs", progress=SILENT_STATUS)
 
     def test_source_mask_restores_color_from_indexed_transparency(self):
@@ -108,10 +108,11 @@ class XPixelTests(unittest.TestCase):
         self.assertEqual([report[k]["mask"] for k in ("a.png", "b.png", "c.jpg")], ["source", "source", "opaque"])
 
     def test_random_is_drawn_once_for_the_whole_sequence_and_saved_in_results(self):
-        graph = load_workflow_document(PROJECT_ROOT / "assets/workflows/xpixel.json")
+        example = PROJECT_ROOT / "assets/workflows/xpixel.json"
+        graph = load_workflow_document(example)
         graph = set_values(graph, ["dark.seed_mode=random"])
         with patch("aigen.workflow_compilation.secrets.randbits", return_value=131):
-            run = self.execute(graph)
+            run = self.execute(graph, example.parent)
         self.assertEqual(self.loads, 1)
         self.assertEqual(self.calls.count((32, 3, "auto", 131)), 3)
         dark = load_node_result(run.node_manifests["dark"])

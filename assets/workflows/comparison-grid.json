@@ -2,7 +2,7 @@
   "workflow_id": "example-comparison-grid",
   "name": "Compare sprite sizes and filters",
   "nodes": [
-    {"id": "sheet", "kind": "image-source", "title": "Source sheet", "layout": {"x": 4, "y": 11}, "config": {"path": "assets/workflows/animation-coin.png"}},
+    {"id": "sheet", "kind": "image-source", "title": "Source sheet", "layout": {"x": 4, "y": 11}, "config": {"path": "animation-coin.png"}},
     {"id": "cut", "kind": "split-sprite-sheet", "title": "Cut the sheet", "layout": {"x": 50, "y": 11}, "config": {"columns": 4, "rows": 3, "mode": "grid", "fps": 12}},
     {"id": "sample", "kind": "pick-frames", "title": "Choose three frames", "layout": {"x": 96, "y": 11}, "config": {"frames": "1 3 6"}},
     {"id": "nearest-20", "kind": "fit-frames", "title": "Nearest at 20 px", "layout": {"x": 142, "y": 2}, "config": {"width": 20, "height": 20, "anchor": "bottom"}},

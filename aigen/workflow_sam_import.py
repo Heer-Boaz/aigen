@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from aigen.sam_tui_model import SamEditForm
+from aigen.workflow_form_import import form_source_path
 from aigen.workflow_graph import (
     BindMaskConfig, BindMaskNode, CharacterRefineConfig, CharacterRefineNode,
     ImageSourceConfig, ImageSourceNode, NodeLayout, NodePortRef, ReferencePackConfig,
@@ -16,7 +17,7 @@ def sam_form_workflow(form: SamEditForm) -> WorkflowGraph:
         return form.field(name).value.strip()
 
     source = ImageSourceNode(id="source", title="Source image", layout=NodeLayout(x=2, y=2),
-                             config=ImageSourceConfig(path=value("input")))
+                             config=ImageSourceConfig(path=form_source_path(value("input"))))
     nodes = [source]
     wires = []
 
@@ -52,12 +53,12 @@ def sam_form_workflow(form: SamEditForm) -> WorkflowGraph:
                                  mask_sha256=metadata["region"]["segmentation"]["mask"]["sha256"])
     nodes.extend((
         ImageSourceNode(id="mask-image", title="Repaint mask", layout=NodeLayout(x=2, y=14),
-                        config=ImageSourceConfig(path=mask_path)),
+                        config=ImageSourceConfig(path=form_source_path(mask_path))),
         BindMaskNode(id="mask", title="Source-bound mask", config=binding, layout=NodeLayout(x=42, y=2)),
     ))
     if value("reference_pack"):
         nodes.append(ReferencePackNode(id="references", title="References", layout=NodeLayout(x=42, y=24),
-                                      config=ReferencePackConfig(path=value("reference_pack"))))
+                                      config=ReferencePackConfig(path=form_source_path(value("reference_pack")))))
         connect("references", "pack", "refine", "references")
     settings = {name: value(name) for name in ("seed", "steps", "strength", "max_side", "max_sequence_length", "candidates", "max_iterations") if value(name)}
     settings["prompt"] = value("instruction")

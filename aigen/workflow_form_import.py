@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from aigen.runtime_profiles import resolve_project_path
 from aigen.workflow_edit_buffer import WorkflowEditBuffer
 from aigen.workflow_graph import (
     ImageEditConfig, ImageEditNode, ImageSourceConfig, ImageSourceNode,
@@ -14,6 +15,12 @@ from aigen.workflow_graph import (
 if TYPE_CHECKING:
     from aigen.image_tui_model import ImageEditForm
     from aigen.video_tui_model import VideoForm
+
+
+def form_source_path(raw: str) -> str:
+    """Keep inputs selected in a project form when the new workflow is saved elsewhere."""
+    path = raw.strip()
+    return str(resolve_project_path(path)) if path else ""
 
 
 def image_form_workflow(form: ImageEditForm) -> WorkflowGraph:
@@ -32,10 +39,10 @@ def image_form_workflow(form: ImageEditForm) -> WorkflowGraph:
         node_id = f"reference{index + 1}"
         common = dict(id=node_id, title=f"Reference {index + 1}", layout=NodeLayout(x=2, y=2 + index * 12))
         if field.slot_kind == "image":
-            node = ImageSourceNode(config=ImageSourceConfig(path=field.value.strip()), **common)
+            node = ImageSourceNode(config=ImageSourceConfig(path=form_source_path(field.value)), **common)
             port = "image"
         else:
-            node = ReferencePackNode(config=ReferencePackConfig(path=field.value.strip()), **common)
+            node = ReferencePackNode(config=ReferencePackConfig(path=form_source_path(field.value)), **common)
             port = "pack"
         nodes.append(node)
         wires.append(WorkflowConnection(id=f"wire-{node_id}", source=NodePortRef(node_id=node_id, port=port),
@@ -44,7 +51,7 @@ def image_form_workflow(form: ImageEditForm) -> WorkflowGraph:
         weight = next(item.value for item in form.fields if item.name == "lora_weight" and item.slot_id == field.slot_id)
         node_id = f"lora{index + 1}"
         nodes.append(LoraSourceNode(id=node_id, title=f"LoRA {index + 1}", layout=NodeLayout(x=2, y=2 + (len(references) + index) * 12),
-                                    config=LoraSourceConfig(path=field.value.strip(), weight=float(weight) if weight.strip() else 1.0)))
+                                    config=LoraSourceConfig(path=form_source_path(field.value), weight=float(weight) if weight.strip() else 1.0)))
         wires.append(WorkflowConnection(id=f"wire-{node_id}", source=NodePortRef(node_id=node_id, port="lora"),
                                         target=NodePortRef(node_id="edit", port="loras"), order=index))
     buffer = WorkflowEditBuffer(WorkflowGraph(name="Image edit variants", nodes=tuple(nodes), connections=tuple(wires)))
@@ -81,7 +88,7 @@ def video_form_workflow(form: VideoForm) -> WorkflowGraph:
             continue
         image_id = f"image{index + 1}"
         nodes.append(ImageSourceNode(id=image_id, title=field.label,
-            config=ImageSourceConfig(path=field.value.strip()), layout=NodeLayout(x=2, y=2 + index * 12)))
+            config=ImageSourceConfig(path=form_source_path(field.value)), layout=NodeLayout(x=2, y=2 + index * 12)))
         if field.name == "keyframe":
             frame = next(item.value for item in form.fields if item.name == "frame" and item.slot_id == field.slot_id)
             keyframe_id = f"keyframe{index + 1}"

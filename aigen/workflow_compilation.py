@@ -32,7 +32,7 @@ from aigen.generation.image_edit import (
     validate_image_edit_inputs,
 )
 from aigen.manifest_io import ManifestIOError
-from aigen.runtime_profiles import PROJECT_ROOT, resolve_project_path
+from aigen.runtime_profiles import PROJECT_ROOT
 from aigen.workflow_batch import CompiledImageExport, directory_names, plan_export, plan_gif_export
 from aigen.workflow_frame_finishing import CompiledFrameExport, check_frame_table, plan_frame_export
 from aigen.workflow_graph import (
@@ -377,7 +377,7 @@ def compile_workflow(
             config = CompiledImageSourceConfig(directory, names)
             batch_source = node.id
         else:
-            config = _compile_node_config(node, input_ports=node_incoming)
+            config = _compile_node_config(node, input_ports=node_incoming, base_dir=base_dir)
             if isinstance(config, CompiledImageSourceConfig):
                 names = (config.path.name,)
         compiled_nodes[node.id] = CompiledNode(
@@ -521,7 +521,7 @@ def _execution_seed(
     return seed if mode == "fixed" else None
 
 
-def _compile_node_config(node: WorkflowNode, *, input_ports: Collection[str]) -> CompiledNodeConfig:
+def _compile_node_config(node: WorkflowNode, *, input_ports: Collection[str], base_dir: Path) -> CompiledNodeConfig:
     if isinstance(node, AnimationNode):
         check_frame_table(node)
         return node.config
@@ -538,9 +538,9 @@ def _compile_node_config(node: WorkflowNode, *, input_ports: Collection[str]) ->
             raise ValueError(f"regional edit strength selects zero steps for node {node.id}")
         return CompiledCharacterRefineConfig(node.config, default_character_audit_config())
     if isinstance(node, VideoSourceNode):
-        return CompiledVideoSourceConfig(_source_path(node.id, node.config.path))
+        return CompiledVideoSourceConfig(_source_path(node.id, node.config.path, base_dir))
     if isinstance(node, AudioSourceNode):
-        return CompiledAudioSourceConfig(_source_path(node.id, node.config.path), node.config.stream_index)
+        return CompiledAudioSourceConfig(_source_path(node.id, node.config.path, base_dir), node.config.stream_index)
     if isinstance(node, PositionedKeyframeNode):
         return node.config
     if isinstance(node, AssembleVideoNode):
@@ -580,10 +580,10 @@ def _compile_node_config(node: WorkflowNode, *, input_ports: Collection[str]) ->
         )
     if isinstance(node, ImageSourceNode):
         return CompiledImageSourceConfig(
-            path=_source_path(node.id, node.config.path)
+            path=_source_path(node.id, node.config.path, base_dir)
         )
     if isinstance(node, ReferencePackNode):
-        path = _source_path(node.id, node.config.path)
+        path = _source_path(node.id, node.config.path, base_dir)
         try:
             pack = load_character_reference_pack(path)
         except (CharacterReferenceError, ManifestIOError, OSError) as error:
@@ -592,7 +592,7 @@ def _compile_node_config(node: WorkflowNode, *, input_ports: Collection[str]) ->
             ) from error
         return CompiledReferencePackConfig(pack=pack)
     if isinstance(node, LoraSourceNode):
-        path = _source_path(node.id, node.config.path)
+        path = _source_path(node.id, node.config.path, base_dir)
         return CompiledLoraSourceConfig(
             path=path,
             weight=node.config.weight,
@@ -741,10 +741,10 @@ def _compile_node_config(node: WorkflowNode, *, input_ports: Collection[str]) ->
     raise TypeError(f"unsupported workflow node: {node.kind}")
 
 
-def _source_path(node_id: str, raw_path: str) -> Path:
+def _source_path(node_id: str, raw_path: str, base_dir: Path) -> Path:
     if not raw_path.strip():
         raise ValueError(f"source path is required for node {node_id}")
-    path = resolve_project_path(raw_path)
+    path = (base_dir / Path(raw_path).expanduser()).resolve()
     if not path.is_file():
         raise ValueError(
             f"source file does not exist for node {node_id}: {path}"

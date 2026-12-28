@@ -231,6 +231,7 @@ class AnimationWorkflowTests(unittest.TestCase):
 class AnimationEditorTests(unittest.IsolatedAsyncioTestCase):
     async def test_gif_example_runs_from_the_editor_and_opens_as_video(self):
         root = Path(self.enterContext(TemporaryDirectory()))
+        (root / "animation-coin.png").write_bytes((EXAMPLES / "animation-coin.png").read_bytes())
         graph = load_workflow_document(EXAMPLES / "animation-gif.json")
         graph = set_values(graph, [f"gif.path={root}"])
         with patch.object(image_tui, "DEFAULT_WORKFLOW_RUNS_ROOT", root / "runs"):
