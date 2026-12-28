@@ -15,7 +15,8 @@ from aigen.frame_finishing import (
     parse_picks, parse_placements, parse_turns, part_corner, room_for, scale_frame, shift_frame, trim_frame, trim_reach,
     turn_frame, turn_reach, turned_part,
 )
-from aigen.image_io import frame_size, open_image
+from aigen.image_dimensions import parse_aspect_ratio
+from aigen.image_io import fit_image_canvas, frame_size, open_image
 from aigen.media_timing import FrameTimeline
 from aigen.sprite_sheets import parse_areas
 from aigen.workflow_artifacts import ImageSequenceArtifact, WorkflowArtifact, image_paths, one_artifact
@@ -141,9 +142,17 @@ def finish_frames(
     finish: Callable[[int, Image.Image], Image.Image]
     if isinstance(node, ScaleFramesNode):
         config = node.config
-        finish = lambda number, frame: scale_frame(ImageOps.mirror(frame) if config.mirror else frame,
-                                                   config.factor, config.sharpen, config.threshold,
-                                                   config.pivot if config.keep_pivot else None)
+        pw, ph = parse_aspect_ratio(config.pixel_aspect)
+        pivot = config.pivot if config.keep_pivot else None
+
+        def finish(number, frame):
+            if config.mirror:
+                frame = ImageOps.mirror(frame)
+            if pw != ph:
+                # Prepare square-pixel art for the target display before hard alpha and sharpening.
+                width = max(1, round(frame.width * ph / pw))
+                frame = fit_image_canvas(frame, (width, frame.height), "stretch", stretch_resample=Image.Resampling.LANCZOS)
+            return scale_frame(frame, config.factor, config.sharpen, config.threshold, pivot)
     elif isinstance(node, TurnFramesNode):
         turns = parse_turns(node.config.turns, count)
         reach = max(turn_reach(_load(path)) for path in images.paths)

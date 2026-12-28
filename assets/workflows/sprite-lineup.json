@@ -1,0 +1,25 @@
+{
+  "workflow_id": "example-sprite-lineup",
+  "name": "Compare three relative sizes",
+  "nodes": [
+    {"id": "sheet", "kind": "image-source", "title": "Coin sprite sheet", "layout": {"x": 4, "y": 8}, "config": {"path": "animation-coin.png"}},
+    {"id": "split", "kind": "split-sprite-sheet", "title": "Twelve poses", "layout": {"x": 50, "y": 8}, "config": {}},
+    {"id": "fit", "kind": "fit-frames", "title": "Align standing canvases", "layout": {"x": 96, "y": 8}, "config": {"width": 0, "height": 0, "anchor": "bottom"}},
+    {"id": "pose1", "kind": "pick-frames", "title": "Pose 1", "layout": {"x": 142, "y": 2}, "config": {}},
+    {"id": "pose2", "kind": "pick-frames", "title": "Pose 2", "layout": {"x": 142, "y": 8}, "config": {"frames": "2"}},
+    {"id": "pose3", "kind": "pick-frames", "title": "Pose 3", "layout": {"x": 142, "y": 14}, "config": {"frames": "3"}},
+    {"id": "lineup", "kind": "sprite-lineup", "title": "One shared floor", "layout": {"x": 188, "y": 8}, "config": {"display_width": 640, "display_height": 480, "reference_height": 64, "heights": "20 25 30", "unit": "mm", "names": "Face\nTurning\nEdge", "caption": "320 x 240", "guides": true}},
+    {"id": "still", "kind": "pack-sprite-sheet", "title": "One screen", "layout": {"x": 234, "y": 8}, "config": {"columns": 1}}
+  ],
+  "connections": [
+    {"id": "wire-1", "source": {"node_id": "sheet", "port": "image"}, "target": {"node_id": "split", "port": "image"}},
+    {"id": "wire-2", "source": {"node_id": "split", "port": "images"}, "target": {"node_id": "fit", "port": "images"}},
+    {"id": "wire-3", "source": {"node_id": "fit", "port": "images"}, "target": {"node_id": "pose1", "port": "images"}},
+    {"id": "wire-4", "source": {"node_id": "fit", "port": "images"}, "target": {"node_id": "pose2", "port": "images"}},
+    {"id": "wire-5", "source": {"node_id": "fit", "port": "images"}, "target": {"node_id": "pose3", "port": "images"}},
+    {"id": "wire-6", "source": {"node_id": "pose1", "port": "images"}, "target": {"node_id": "lineup", "port": "images"}},
+    {"id": "wire-7", "source": {"node_id": "pose2", "port": "images"}, "target": {"node_id": "lineup", "port": "images"}, "order": 1},
+    {"id": "wire-8", "source": {"node_id": "pose3", "port": "images"}, "target": {"node_id": "lineup", "port": "images"}, "order": 2},
+    {"id": "wire-9", "source": {"node_id": "lineup", "port": "images"}, "target": {"node_id": "still", "port": "images"}}
+  ]
+}

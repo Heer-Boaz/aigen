@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 from fractions import Fraction
-from heapq import merge
 from pathlib import Path
 
 import numpy as np
@@ -11,18 +10,8 @@ from PIL import GifImagePlugin, Image, ImageColor
 
 from aigen.artifact_actions import atomic_export
 from aigen.image_io import frame_size, open_image
-from aigen.media_timing import FrameTimeline
+from aigen.media_timing import merge_timelines
 from aigen.workflow_artifacts import ImageSequenceArtifact
-
-
-def _changes(lane: int, timeline: FrameTimeline, end: Fraction) -> Iterator[tuple[int, int, int]]:
-    """Round absolute transition times, including across repeats, just once."""
-    at = timeline.time_base * timeline.durations[0]
-    index = 1
-    while at < end:
-        yield round(at * 100), lane, index
-        at += timeline.time_base * timeline.durations[index]
-        index = (index + 1) % len(timeline.pts)
 
 
 def _schedule(tracks: Sequence[ImageSequenceArtifact]) -> Iterator[tuple[int, tuple[int, ...]]]:
@@ -37,12 +26,12 @@ def _schedule(tracks: Sequence[ImageSequenceArtifact]) -> Iterator[tuple[int, tu
     if not moving:
         raise ValueError("A GIF needs an animation of at least two timed frames")
 
-    end = max(timeline.duration for timeline in moving.values())
-    total = max(2, round(end * 100))
-    changes = merge(*(_changes(lane, timeline, end) for lane, timeline in moving.items()))
+    rate, end, changes = merge_timelines(moving)
+    total = max(2, round(Fraction(end * 100, rate)))
     indices = [0] * len(tracks)
     start = 0
-    for tick, lane, index in changes:
+    for at, lane, index in changes:
+        tick = round(Fraction(at * 100, rate))
         if tick > start:
             # Players commonly hold delays below 20 ms for 100 ms. Combine
             # very close changes without accumulating timing error.

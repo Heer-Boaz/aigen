@@ -64,6 +64,8 @@ class NodeKind(StrEnum):
     CHECK_FOOTING = "check-footing"
     COMPARE_ANIMATIONS = "compare-animations"
     COMPARISON_GRID = "comparison-grid"
+    SPRITE_LINEUP = "sprite-lineup"
+    ANIMATION_GRID = "animation-grid"
     SCALE_FRAMES = "scale-frames"
     TURN_FRAMES = "turn-frames"
     CUT_OUT_FRAMES = "cut-out-frames"
@@ -378,7 +380,7 @@ class SplitSpriteSheetConfig(PackSpriteSheetConfig):
 class FitFramesConfig(WorkflowModel):
     width: int = Field(default=160, ge=0)
     height: int = Field(default=128, ge=0)
-    anchor: Literal["canvas", "center", "centroid", "bottom", "base", "top"] = "canvas"
+    anchor: Literal["canvas", "canvas-bottom", "center", "centroid", "bottom", "base", "top"] = "canvas"
     floor: Literal["none", "each", "all"] = "none"
     resample: Literal["nearest", "box", "lanczos"] = "nearest"
     padding: int = Field(default=0, ge=0)
@@ -439,8 +441,31 @@ class ComparisonGridConfig(WorkflowModel):
                 [s.strip() for s in self.column_labels.splitlines() if s.strip()])
 
 
+class SpriteLineupConfig(WorkflowModel):
+    width: int = Field(default=320, gt=0)
+    height: int = Field(default=240, gt=0)
+    display_width: int = Field(default=0, ge=0)
+    display_height: int = Field(default=0, ge=0)
+    reference_height: int = Field(default=0, ge=0)
+    heights: str = ""
+    unit: str = ""
+    names: str = ""
+    caption: str = ""
+    guides: bool = False
+    baseline: int = Field(default=0, ge=0)
+    inset: int = Field(default=0, ge=0)
+    crop_height: int = Field(default=0, ge=0)
+
+
+class AnimationGridConfig(WorkflowModel):
+    columns: int = Field(default=2, gt=0)
+    spacing: int = Field(default=4, ge=0)
+    background: str = "#0d1523"
+
+
 class ScaleFramesConfig(WorkflowModel):
     factor: float = Field(default=0.25, gt=0, allow_inf_nan=False)
+    pixel_aspect: str = "1:1"
     sharpen: int = Field(default=60, ge=0)
     threshold: int = Field(default=128, ge=1, le=255)
     mirror: bool = False
@@ -520,7 +545,7 @@ class ExportGifConfig(WorkflowModel):
 AnimationConfig: TypeAlias = (
     ImagesToFramesConfig | InspectSpriteSheetConfig | SplitSpriteSheetConfig | FitFramesConfig
     | PackSpriteSheetConfig | InspectFramesConfig | CompareFramesConfig | CheckFootingConfig | CompareAnimationsConfig
-    | ComparisonGridConfig
+    | ComparisonGridConfig | SpriteLineupConfig | AnimationGridConfig
     | CutOutFramesConfig | ScaleFramesConfig | TurnFramesConfig | NudgeFramesConfig | MatchFrameColorsConfig | MakePaletteConfig
     | ApplyPaletteConfig | OverlayPartConfig | TrimFramesConfig | PickFramesConfig | TimeFramesConfig | ExportFramesConfig
     | ExportGifConfig
@@ -721,6 +746,16 @@ class ComparisonGridNode(WorkflowNodeBase):
     config: ComparisonGridConfig = Field(default_factory=ComparisonGridConfig)
 
 
+class SpriteLineupNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.SPRITE_LINEUP] = NodeKind.SPRITE_LINEUP
+    config: SpriteLineupConfig = Field(default_factory=SpriteLineupConfig)
+
+
+class AnimationGridNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.ANIMATION_GRID] = NodeKind.ANIMATION_GRID
+    config: AnimationGridConfig = Field(default_factory=AnimationGridConfig)
+
+
 class CutOutFramesNode(WorkflowNodeBase):
     kind: Literal[NodeKind.CUT_OUT_FRAMES] = NodeKind.CUT_OUT_FRAMES
     config: CutOutFramesConfig = Field(default_factory=CutOutFramesConfig)
@@ -784,7 +819,7 @@ class ExportGifNode(WorkflowNodeBase):
 AnimationNode: TypeAlias = (
     ImagesToFramesNode | InspectSpriteSheetNode | SplitSpriteSheetNode | FitFramesNode
     | PackSpriteSheetNode | InspectFramesNode | CompareFramesNode | CheckFootingNode | CompareAnimationsNode
-    | ComparisonGridNode
+    | ComparisonGridNode | SpriteLineupNode | AnimationGridNode
     | CutOutFramesNode | ScaleFramesNode | TurnFramesNode | NudgeFramesNode | MatchFrameColorsNode | MakePaletteNode
     | ApplyPaletteNode | OverlayPartNode | TrimFramesNode | PickFramesNode | TimeFramesNode
     | ExportFramesNode | ExportGifNode
@@ -1130,6 +1165,18 @@ NODE_DEFINITIONS = MappingProxyType(
             inputs=(PortDefinition("images", (ArtifactType.IMAGE_SEQUENCE, ArtifactType.IMAGE),
                                    required=True, multiple=True, label="Cells"),),
             outputs=(_IMAGE_OUTPUT,),
+        ),
+        NodeKind.SPRITE_LINEUP: NodeDefinition(
+            kind=NodeKind.SPRITE_LINEUP, label="Sprite lineup",
+            inputs=(PortDefinition("images", (ArtifactType.IMAGE_SEQUENCE, ArtifactType.IMAGE),
+                                   required=True, multiple=True, label="Sprites"),),
+            outputs=(_SEQUENCE_OUTPUT,),
+        ),
+        NodeKind.ANIMATION_GRID: NodeDefinition(
+            kind=NodeKind.ANIMATION_GRID, label="Animation grid",
+            inputs=(PortDefinition("images", (ArtifactType.IMAGE_SEQUENCE, ArtifactType.IMAGE),
+                                   required=True, multiple=True, label="Cells"),),
+            outputs=(_SEQUENCE_OUTPUT,),
         ),
         NodeKind.CUT_OUT_FRAMES: NodeDefinition(
             kind=NodeKind.CUT_OUT_FRAMES, label="Cut out frames",

@@ -26,6 +26,7 @@ from aigen.workflow_graph import (
     XPixelConfig,
     ImagesToFramesNode, InspectSpriteSheetNode, SplitSpriteSheetNode, FitFramesNode,
     PackSpriteSheetNode, InspectFramesNode, CompareFramesNode, CheckFootingNode, CompareAnimationsNode, ComparisonGridNode,
+    SpriteLineupNode, AnimationGridNode,
     CutOutFramesNode, ScaleFramesNode, TurnFramesNode, NudgeFramesNode, MatchFrameColorsNode, MakePaletteNode,
     ApplyPaletteNode, OverlayPartNode, TrimFramesNode, PickFramesNode, TimeFramesNode, ExportFramesNode, ExportGifNode,
     ImageEditNode,
@@ -383,9 +384,9 @@ def _visible_config_fields(node: WorkflowNode) -> tuple[str, ...]:
         else:
             hidden.add("areas")
     if isinstance(node, FitFramesNode):
-        if node.config.anchor == "canvas" and node.config.floor == "none":
+        if node.config.anchor == "canvas-bottom" or (node.config.anchor == "canvas" and node.config.floor == "none"):
             hidden.add("threshold")
-        if node.config.anchor in ("bottom", "base"):
+        if node.config.anchor in ("bottom", "base", "canvas-bottom"):
             hidden.add("floor")
         if node.config.anchor not in ("base", "top"):
             hidden.add("base_rows")
@@ -422,13 +423,17 @@ def node_description(node: WorkflowNode) -> str:
     if isinstance(node, SplitSpriteSheetNode):
         return "Read across, then down. Grid cuts exact cells. Components assigns alpha regions to cells, keeping overhangs. Auto centers one separate region per frame. Areas cuts what you list, one line per frame: left top right bottom, or the points x y x y x y of an outline. Count 0 takes all. A positive count checks Auto or limits grid cells. Margin, spacing and cell size are in pixels; cell size 0 divides the sheet. Room is a part of a cell that Components keeps free on every side, so that a longer reach in one frame leaves the others as they are."
     if isinstance(node, FitFramesNode):
-        return "Use one scale. Canvas keeps motion. Center and bottom use visible bounds. Centroid balances visible pixels. Base centers the lowest visible rows, and Top the highest, by all their pixels: a head. Base rows is how many. Floor each also puts every frame on its own lowest visible pixel with canvas, center, centroid or top. Floor all puts them on the lowest pixel of all frames together, so that they go up and down as drawn. A zero axis is automatic. Set both to 0 for natural scale. Hard alpha 0 preserves soft edges."
+        return "Use one scale. Canvas keeps motion. Canvas-bottom lines up bottom edges including transparent rows under airborne feet. Center and bottom use visible bounds. Centroid balances visible pixels. Base centers the lowest visible rows, and Top the highest, by all their pixels. Base rows is how many. Floor each also puts every frame on its own lowest visible pixel with canvas, center, centroid or top. Floor all puts them on the lowest pixel of all frames together, so that they go up and down as drawn. A zero axis is automatic. Set both to 0 for natural scale. Hard alpha 0 preserves soft edges."
     if isinstance(node, PackSpriteSheetNode):
         return "Place equal-size frames in a transparent PNG. Margin surrounds the sheet and spacing separates cells. Use Fit frames first for mixed sizes."
     if isinstance(node, InspectFramesNode):
         return "Check visible bounds, disconnected areas, edges and alignment. Base rows measure the lowest visible band. Tile size only affects the report."
     if isinstance(node, ScaleFramesNode):
-        return "Scale every frame by one factor, averaging whole areas. Give each sheet the factor that makes its figures as large as on the others. Alpha from the threshold up becomes opaque, the rest transparent. Mirror swaps left and right. Keep pivot is for frames that are already aligned: the middle of their bottom edge, or of the frame, stays exactly between two pixels, so that planted feet get the same pixels in every frame and sheet. Whole factors above 1 enlarge pixels."
+        return ("Scale every frame by one factor, averaging whole areas. Pixel aspect is the displayed width and height "
+                "of a game pixel (W:H). Use 1:1 for square pixels or art already corrected. "
+                "Alpha from the threshold up becomes opaque. Mirror swaps left and right. "
+                "Keep pivot holds the middle of the bottom edge or the frame center between pixels, "
+                "so planted feet get the same pixels in every frame. Whole factors above 1 enlarge pixels.")
     if isinstance(node, CutOutFramesNode):
         return "Cut the figure out of every frame, whatever is behind it. A local model for drawn figures finds it. Use it for video frames and for drawings with a scene or a white figure on white paper. Grow makes the cut wider in pixels, or closer when it is negative, to lose a light edge. Minimum area drops loose things with fewer pixels, such as a shadow or something that a video model invented. A sheet of small sprites on one color needs Remove flat background instead."
     if isinstance(node, TurnFramesNode):
@@ -440,6 +445,19 @@ def node_description(node: WorkflowNode) -> str:
                 "Enter one label per line on each axis. A blank axis is numbered automatically. "
                 "Leave both blank for one row. Scale enlarges every pixel equally. "
                 "Pivot lines up the bottoms or centers of all frames in a row.")
+    if isinstance(node, SpriteLineupNode):
+        return ("Place pictures and timed sequences on one floor in connection order. Width and height are game pixels. "
+                "Display dimensions show that screen at another size or aspect. Zero keeps the native axis. "
+                "Reference height sets the first standing canvas in game pixels. Zero uses its own height. "
+                "Heights takes one relative length per sprite in the same units, separated by spaces. "
+                "Leave it empty to scale every input by the same factor. Names takes one label per line. "
+                "Set a unit to print the lengths under the sprites. "
+                "Baseline from the top, side inset and bottom crop height use display pixels. Zero uses automatic layout. "
+                "Use the standing canvas throughout a movement to keep jumps and crouches intact.")
+    if isinstance(node, AnimationGridNode):
+        return ("Connect pictures and timed sequences left to right, then down. Cells keep their pixel size. "
+                "Shorter loops repeat until the longest ends. Use a color or transparent for empty space. "
+                "Connect Export GIF for motion or Pack sprite sheet for a still.")
     if isinstance(node, CompareAnimationsNode):
         return "See all connected animations below each other, on one floor and around their pivot. The report compares their main colors with those of the first animation: around 2 is hard to see, 10 is a different shade. Names has a line per animation: its name, and the number of its first frame if that is not 1. Animations come in connection order."
     if isinstance(node, NudgeFramesNode):

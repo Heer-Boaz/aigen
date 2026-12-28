@@ -16,6 +16,8 @@ The basic cutting and comparison examples run locally without model downloads.
 | Timed sprites | [Export a GIF at two speeds](../assets/workflows/animation-gif.json) | Adjust the two timings and the output directory. The example replaces `runs/animation-gif/coin.gif` each time. |
 | Two versions | [Compare two animations](../assets/workflows/animation-compare.json) | Point each image at a sheet. The sample aligns the second copy of the same sheet. For a direct A/B check connect Candidate frames straight to Compare frames. |
 | Several sizes or filters | [Comparison grid](../assets/workflows/comparison-grid.json) | Choose a few poses in **Pick frames**. Compare the same poses at two sizes with nearest and Lanczos sampling. |
+| Characters on one screen | [Sprite lineup](../assets/workflows/sprite-lineup.json) | Set a standing height in game pixels and the relative lengths of the figures. |
+| Several moving views | [Animation grid](../assets/workflows/animation-grid.json) | Compare two playback rates at two sizes. The example replaces `runs/animation-grid/comparison.gif`. |
 | A drawing or frames to pixelize | [XPixel outlines and transparency](../assets/workflows/xpixel.json) | Requires the optional [XPixel installation](../README.md#optional-xpixel-sprite-conversion). Compare the input with two outlines and a preserved silhouette. |
 | A folder | [Animation from individual frames](../assets/workflows/animation-directory.json) | Select your folder, file filter and column count. |
 
@@ -127,6 +129,52 @@ Use **Extract video frames** for a video source. **Assemble video** uses
 the recorded timing and accepts equal, even dimensions. Choose a background
 for transparent frames when encoding video.
 
+### Compare sizes and timing on screen
+
+**Sprite lineup** takes one picture or timed sequence per position, from
+left to right. Use **Images to frames** for a directory. Keep the standing
+canvas for each pose, including any air below the feet. The entire input
+canvas determines the scale. A ducking figure stays shorter and a moving
+foot keeps its distance from the floor.
+
+* **Width** and **Height** are the game raster. **Display width** and
+  **Display height** set the presentation size in square pixels. A zero
+  keeps the native dimension. The preview uses nearest-neighbor sampling.
+* **Reference height** is the first standing canvas in game pixels. Zero
+  keeps its input height. Leave **Heights** empty to apply one scale to
+  every input. For relative sizing enter one positive number per input in
+  the same units. For example, `20 25 30` at 64 px gives 64, 80 and 96 px.
+  **Unit** prints the supplied lengths. **Names** takes one label per line.
+* **Caption** adds a header showing the first height and its fraction of
+  the full screen. **Guides** marks that height and labels each canvas.
+  **Baseline** sets the floor from the top in display pixels. Zero places
+  it at 80% of the visible screen. In **Advanced**, **Inset** reserves space
+  on both sides and **Crop height** shows the top part of the display.
+  Both are in display pixels. Cropping leaves the scale unchanged.
+
+**Animation grid** takes pictures or timed sequences in row order, including
+the outputs of **Sprite lineup**. It preserves pixel sizes and aligns the
+bottom edges in each row. Set **Background** to a color or `transparent`.
+Both nodes output a silent sequence. A still stays in place. Shorter loops
+repeat until the longest ends. Changes at the same instant share a frame,
+even at different frame rates. Rounding to hundredths happens at GIF export.
+For a still, use **Pack sprite sheet** with one column. The JSON reports
+record placement boxes in display pixels, with right and bottom exclusive.
+
+```bash
+.venv/bin/aigen workflow run --input assets/workflows/sprite-lineup.json \
+  --set lineup.reference_height=72 --save still=screen.png --save lineup=positions.json
+.venv/bin/aigen workflow run --input assets/workflows/animation-grid.json \
+  --set grid.columns=1 --save grid=views.apng
+```
+
+For square-pixel source art on a 640 × 512 raster displayed at 4:3, set
+**Scale frames → Pixel aspect** to `16:15`. Each displayed pixel is wider
+than it is high, so the node prefilters the width to 15/16 before averaging,
+sharpening and applying the alpha threshold. Set **Sprite lineup** to
+640 × 512 with display size 640 × 480. For art already prepared for that
+raster, leave **Pixel aspect** at `1:1` to avoid correcting the width twice.
+
 ## Choose the right frame geometry
 
 **Images to frames** turns ordered image connections and whole directories
@@ -190,6 +238,7 @@ Padding is measured in output pixels on all four sides.
 | Anchor | Use it for |
 | --- | --- |
 | `canvas` | Preserve travel, jumps and intentionally empty space. |
+| `canvas-bottom` | Align whole frames by their bottom center, including transparent rows. Use this for mixed-size frames already trimmed around a bottom pivot. |
 | `center` | Center each frame's visible bounds. |
 | `centroid` | Balance all visible pixels equally. An extended limb or a thin attachment has less influence on the center. Useful for airborne poses. |
 | `bottom` | Align the bottom of the visible bounds and center their width. |

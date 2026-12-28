@@ -248,6 +248,28 @@ class AnimationEditorTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((video.info.width, video.info.height, video.info.frames), (576, 288, 24))
                 self.assertEqual(video.info.timeline.duration, 1)
 
+    async def test_lineup_and_animation_grid_in_editor(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        (root / "animation-coin.png").write_bytes((EXAMPLES / "animation-coin.png").read_bytes())
+        graph = load_workflow_document(EXAMPLES / "animation-grid.json")
+        graph = set_values(graph, [f"gif.path={root}"])
+        with patch.object(image_tui, "DEFAULT_WORKFLOW_RUNS_ROOT", root / "runs"):
+            async with open_editor(graph, root) as (app, editor, pilot, path):
+                await select_node(app, editor, pilot, "near")
+                property_widget(editor, PropertyInput, "reference_height").value = "84"
+                property_widget(editor, PropertyTextArea, "names").text = "Slow\nFast"
+                await pilot.press("ctrl+s")
+                await pilot.pause()
+                near = load_workflow_document(path).node("near").config
+                self.assertEqual((near.reference_height, near.names), (84, "Slow\nFast"))
+                await select_node(app, editor, pilot, "grid")
+                property_widget(editor, PropertyInput, "columns").value = "1"
+                await pilot.press("f5")
+                await pilot.pause()
+                await finish_process(app, pilot)
+                with Image.open(root / "comparison.gif") as gif:
+                    self.assertEqual((gif.size, gif.n_frames), ((320, 484), 24))
+
     async def test_comparison_grid_labels_are_multiline_and_saved(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         graph = load_workflow_document(EXAMPLES / "comparison-grid.json")

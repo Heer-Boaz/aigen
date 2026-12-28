@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping
 from fractions import Fraction
+from heapq import merge
 import json
+from math import lcm
 import subprocess
 from pathlib import Path
 
@@ -58,6 +61,26 @@ class FrameTimeline(MediaModel):
     @property
     def fps(self) -> Fraction:
         return len(self.pts) / self.duration
+
+
+def merge_timelines(moving: Mapping[int, FrameTimeline]) -> tuple[int, int, Iterator[tuple[int, int, int]]]:
+    """Return ticks per second, end tick and ordered (tick, track, frame) changes.
+
+    All tracks start at frame zero. Shorter tracks repeat to the longest endpoint.
+    No output tick is rounded or visited unless a frame actually changes.
+    """
+    rate = lcm(*(timeline.time_base.denominator for timeline in moving.values()))
+
+    def changes(lane: int, timeline: FrameTimeline, step: int) -> Iterator[tuple[int, int, int]]:
+        tick = timeline.durations[0] * step
+        index = 1
+        while tick < end:
+            yield tick, lane, index
+            tick += timeline.durations[index] * step
+            index = (index + 1) % len(timeline.pts)
+
+    end = max(int(t.duration * rate) for t in moving.values())
+    return rate, end, merge(*(changes(lane, t, int(t.time_base * rate)) for lane, t in moving.items()))
 
 
 class AudioStreamInfo(MediaModel):

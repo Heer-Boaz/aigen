@@ -1,0 +1,28 @@
+{
+  "workflow_id": "example-animation-grid",
+  "name": "Watch two speeds at two scales",
+  "nodes": [
+    {"id": "sheet", "kind": "image-source", "title": "Coin sprite sheet", "layout": {"x": 4, "y": 5}, "config": {"path": "animation-coin.png"}},
+    {"id": "split", "kind": "split-sprite-sheet", "title": "Twelve poses", "layout": {"x": 50, "y": 5}, "config": {}},
+    {"id": "fit", "kind": "fit-frames", "title": "Align standing canvases", "layout": {"x": 96, "y": 5}, "config": {"width": 0, "height": 0, "anchor": "bottom"}},
+    {"id": "normal", "kind": "time-frames", "title": "One turn", "layout": {"x": 142, "y": 2}, "config": {"holds": "5"}},
+    {"id": "fast", "kind": "time-frames", "title": "Two turns", "layout": {"x": 142, "y": 8}, "config": {"fps": 24, "holds": "1", "repeat": 2}},
+    {"id": "near", "kind": "sprite-lineup", "title": "Near", "layout": {"x": 188, "y": 2}, "config": {"reference_height": 96, "names": "1 turn\n2 turns", "caption": "Near", "guides": true}},
+    {"id": "far", "kind": "sprite-lineup", "title": "Far", "layout": {"x": 188, "y": 8}, "config": {"reference_height": 72, "names": "1 turn\n2 turns", "caption": "Far", "guides": true}},
+    {"id": "grid", "kind": "animation-grid", "title": "Animation grid", "layout": {"x": 234, "y": 5}, "config": {}},
+    {"id": "gif", "kind": "export-gif", "title": "Both views", "layout": {"x": 280, "y": 5}, "config": {"path": "../../runs/animation-grid", "filename": "comparison.gif", "background": "#b3c3d6", "replace": true}}
+  ],
+  "connections": [
+    {"id": "wire-1", "source": {"node_id": "sheet", "port": "image"}, "target": {"node_id": "split", "port": "image"}},
+    {"id": "wire-2", "source": {"node_id": "split", "port": "images"}, "target": {"node_id": "fit", "port": "images"}},
+    {"id": "wire-3", "source": {"node_id": "fit", "port": "images"}, "target": {"node_id": "normal", "port": "images"}},
+    {"id": "wire-4", "source": {"node_id": "fit", "port": "images"}, "target": {"node_id": "fast", "port": "images"}},
+    {"id": "wire-5", "source": {"node_id": "normal", "port": "images"}, "target": {"node_id": "near", "port": "images"}},
+    {"id": "wire-6", "source": {"node_id": "fast", "port": "images"}, "target": {"node_id": "near", "port": "images"}, "order": 1},
+    {"id": "wire-7", "source": {"node_id": "normal", "port": "images"}, "target": {"node_id": "far", "port": "images"}},
+    {"id": "wire-8", "source": {"node_id": "fast", "port": "images"}, "target": {"node_id": "far", "port": "images"}, "order": 1},
+    {"id": "wire-9", "source": {"node_id": "near", "port": "images"}, "target": {"node_id": "grid", "port": "images"}},
+    {"id": "wire-10", "source": {"node_id": "far", "port": "images"}, "target": {"node_id": "grid", "port": "images"}, "order": 1},
+    {"id": "wire-11", "source": {"node_id": "grid", "port": "images"}, "target": {"node_id": "gif", "port": "images"}}
+  ]
+}

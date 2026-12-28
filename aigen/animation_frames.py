@@ -59,10 +59,10 @@ class _Placement:
 
 
 def _placement(path: Path, config: FitFramesConfig) -> _Placement | None:
-    if config.anchor == "canvas" and config.floor == "none":
+    if config.anchor == "canvas-bottom" or (config.anchor == "canvas" and config.floor == "none"):
         with Image.open(path) as source:
             w, h = oriented_image_size(source)
-        return _Placement((0, 0, w, h), w // 2, h // 2)
+        return _Placement((0, 0, w, h), w // 2, h if config.anchor == "canvas-bottom" else h // 2)
 
     with open_image(path) as source:
         width = source.width
@@ -90,7 +90,7 @@ def _placement(path: Path, config: FitFramesConfig) -> _Placement | None:
 def fit_frames(paths: Sequence[Path], config: FitFramesConfig) -> Iterator[Image.Image]:
     # Keep only placement data across frames. No decoded sequence in memory.
     placements = [_placement(path, config) for path in paths]
-    if config.floor == "all":
+    if config.floor == "all" and config.anchor != "canvas-bottom":
         lowest = max((cell.y for cell in placements if cell is not None), default=0)
         placements = [None if cell is None else replace(cell, y=lowest) for cell in placements]
     left = right = up = down = 0
@@ -106,7 +106,7 @@ def fit_frames(paths: Sequence[Path], config: FitFramesConfig) -> Iterator[Image
 
     # Integer pivots avoid a half-pixel translation when odd and even crops alternate.
     width = max(2 * left, 2 * right - 1)
-    bottom = config.floor != "none" or config.anchor in ("bottom", "base")
+    bottom = config.floor != "none" or config.anchor in ("bottom", "base", "canvas-bottom")
     height = up if bottom else max(2 * up, 2 * down - 1)
     origin = (width // 2, height if bottom else height // 2)
     padding = config.padding
@@ -115,7 +115,7 @@ def fit_frames(paths: Sequence[Path], config: FitFramesConfig) -> Iterator[Image
         target = size_within_bounds(width, height, max(0, config.width - 2 * padding),
                                     max(0, config.height - 2 * padding))
     output = (config.width or target[0] + 2 * padding, config.height or target[1] + 2 * padding)
-    offset = ((output[0] - target[0]) // 2,
+    offset = (output[0] // 2 - target[0] // 2 if config.anchor == "canvas-bottom" else (output[0] - target[0]) // 2,
               output[1] - padding - target[1] if bottom else (output[1] - target[1]) // 2)
     filter_mode = Image.Resampling[config.resample.upper()]
 
