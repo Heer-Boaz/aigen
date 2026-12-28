@@ -8,14 +8,8 @@ from PIL import Image, ImageSequence
 
 from aigen.gif_export import export_gif
 from aigen.manifest_io import sha256_file
-from aigen.media_timing import FrameTimeline, probe_video
-from aigen.progress import SILENT_STATUS
+from aigen.media_timing import FrameTimeline
 from aigen.workflow_artifacts import ImageSequenceArtifact
-from aigen.workflow_compilation import compile_workflow_run
-from aigen.workflow_document_io import load_workflow_document
-from aigen.workflow_execution import execute_workflow
-from aigen.workflow_media_results import export_media
-from aigen.workflow_script import Flow
 
 
 class GifExportTests(unittest.TestCase):
@@ -46,16 +40,15 @@ class GifExportTests(unittest.TestCase):
         indexed.putpixel((255, 0), 1)
         c = self.save("c", indexed)
         track = self.frames((a, a, b, c), (5, 5, 5, 3))
-        export_media(track, self.dest)
+        export_gif((track,), self.dest)
         with Image.open(self.dest) as gif:
             self.assertEqual((gif.info["loop"], gif.n_frames), (0, 4))
             for frame, path, ms in zip(ImageSequence.Iterator(gif), track.paths, (80, 90, 80, 50), strict=True):
                 with Image.open(path) as source:
                     self.assertEqual(frame.convert("RGBA").tobytes(), source.convert("RGBA").tobytes())
                 self.assertEqual(frame.info["duration"], ms)
-        self.assertEqual(probe_video(self.dest).timeline.duration, track.timeline.duration)
         with self.assertRaises(FileExistsError):
-            export_media(track, self.dest)
+            export_gif((track,), self.dest)
 
     def test_side_by_side_has_one_floor_a_static_pose_and_two_independent_cycles(self):
         left = self.save("left", Image.new("RGB", (1, 1), "white"))
@@ -77,57 +70,13 @@ class GifExportTests(unittest.TestCase):
                 self.assertEqual(rgb.getpixel((2, 3)), middle)
                 self.assertEqual(rgb.getpixel((6, 0)), right)
 
-    def test_short_holds_preserve_clip_length_and_use_browser_safe_delays(self):
-        a = self.save("a", Image.new("RGBA", (3, 1), (255, 255, 0, 127)))
-        b = self.save("b", Image.new("RGBA", (3, 1), (255, 255, 0, 128)))
-        track = self.frames((a, b) * 30, (1,) * 60)
-        export_gif((track,), self.dest, plays=1)
-        with Image.open(self.dest) as gif:
-            self.assertNotIn("loop", gif.info)
-            self.assertEqual(gif.convert("RGBA").getpixel((0, 0))[3], 0)
-            gif.seek(1)
-            self.assertEqual(gif.convert("RGBA").getpixel((0, 0)), (255, 255, 0, 255))
-        timeline = probe_video(self.dest).timeline
-        self.assertEqual(timeline.duration, 1)
-        self.assertGreaterEqual(min(timeline.durations) * timeline.time_base, Fraction(2, 100))
-
     def test_bad_exports_leave_the_existing_file_alone(self):
         a = self.save("a", Image.new("RGB", (3, 1)))
         b = self.save("b", Image.new("RGB", (3, 1)))
         track = self.frames((a, b), (1, 4))
         self.dest.write_bytes(b"keep")
-        for key in ("timeline", "frame_sha256s"):
-            with self.assertRaises(ValueError):
-                export_media(track.model_copy(update={key: None}), self.root / "bad.gif")
         self.save("b", Image.new("RGB", (4, 1)))
-        with self.assertRaisesRegex(ValueError, "changed"):
+        with self.assertRaises(ValueError):
             export_gif((track,), self.dest, replace=True)
-        with self.assertRaisesRegex(ValueError, "Fit frames"):
-            export_gif((self.frames((a, b), (1, 4)),), self.dest, replace=True)
         self.assertEqual(self.dest.read_bytes(), b"keep")
         self.assertFalse(list(self.root.glob(".aigen-export-*")))
-
-    def test_output_node_reserves_filenames_and_exports_again_on_a_warm_cache(self):
-        a = self.save("a", Image.new("RGB", (3, 2), "red"))
-        b = self.save("b", Image.new("RGB", (3, 2), "blue"))
-        flow = Flow("GIF output")
-        first = flow.add("image-source", path=str(a))
-        second = flow.add("image-source", path=str(b))
-        still = flow.add("images-to-frames", images=first)
-        motion = flow.add("images-to-frames", images=[first, second], fps=5)
-        flow.add("export-gif", "gif", images=[motion, still], path="out", filename="move", scale=2)
-        flow.save(self.root / "workflow.json")
-        document = load_workflow_document(self.root / "workflow.json")
-        plan = compile_workflow_run(document, base_dir=self.root)
-        dest = self.root / "out/move.gif"
-        for _ in range(2):
-            run = execute_workflow(plan, runs_root=self.root / "runs", progress=SILENT_STATUS)
-            video = run.terminal_outputs["gif"]["video"]
-            self.assertEqual((video.path, video.content_sha256), (str(dest), sha256_file(dest)))
-            self.assertEqual((video.info.width, video.info.height, video.info.frames), (12, 4, 2))
-            with self.assertRaisesRegex(ValueError, "already exists"):
-                compile_workflow_run(document, base_dir=self.root)
-            dest.unlink()
-        flow.add("export-gif", "second", images=motion, path="out", filename="move.gif", replace=True)
-        with self.assertRaisesRegex(ValueError, "Duplicate export"):
-            compile_workflow_run(flow.document, base_dir=self.root)

@@ -685,7 +685,11 @@ the feathered mask are rejected.
 
 ## Validation
 
+Run the [local regression tests](tests/README.md) with the base installation.
+They use tiny images and files in temporary directories. Model runtimes,
+downloads, external commands and a GPU are unnecessary.
+
 ```bash
-.venv/bin/python -m pytest
+.venv/bin/python -m unittest discover -s tests
 git diff --check
 ```
