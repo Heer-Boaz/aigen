@@ -32,7 +32,7 @@ class Ltx23Installation:
 
 
 def resolve_ltx23_installation(settings: ResolvedLtx23Settings) -> Ltx23Installation:
-    root = Path(os.environ.get("AIGEN_LTX23_ROOT", Path.home() / ".cache/aigen-wangp")).expanduser().resolve()
+    root = Path(os.environ.get("AIGEN_LTX23_ROOT", PROJECT_ROOT / "runtime/ltx23")).expanduser().resolve()
     source = root / "Wan2GP"
     interpreter = root / "venv/bin/python"
     model_type = LTX23_MODEL_TYPES[settings.model]

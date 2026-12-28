@@ -112,6 +112,28 @@ is stopped, so external checkpoint writers cannot replace files during the scan.
 External LoRA trainers currently save directly into their output files; keep
 their outputs separate until those writers support atomic replacement.
 
+## LTX-2.3 keyframe video
+
+The optional 22B NVFP4 setup targets a 16 GiB RTX 50-series GPU, Python 3.11
+and system FFmpeg. Run both steps from the AIGen checkout.
+
+```bash
+scripts/install_ltx23.sh
+scripts/download_ltx23.sh
+```
+
+The first step installs the pinned Wan2GP checkout, AIGen patches and an
+isolated Python environment. The second retrieves about 45 GiB of weights and
+other required files from the [pinned manifest](model_sources/ltx23_nvfp4.json)
+and initializes Wan2GP's native settings. Set `AIGEN_MODEL_DOWNLOAD_DRY_RUN=1`
+on the second step to inspect the plan. The default installation lives under
+`runtime/ltx23`. To place it elsewhere, set `AIGEN_LTX23_ROOT` to the same
+absolute directory for setup and execution.
+
+Choose **LTX-2.3** with **nvfp4** in the [video workflow](docs/workflows.md)
+or run `.venv/bin/aigen ltx23-keyframes --help`. The text encoder uses INT8.
+The separate INT8 video transformer is outside this download.
+
 ## Experimental HunyuanVideo-1.5 I2V
 
 HunyuanVideo-1.5 is an optional direct image-to-video route and is not part of

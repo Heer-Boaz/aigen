@@ -4,11 +4,11 @@ set -euo pipefail
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
 wangp_revision="5582327dc25e45fec6cda0f27144d4dcf7ed104b"
-runtime_root="${AIGEN_LTX23_ROOT:-$HOME/.cache/aigen-wangp}"
-source_root="$runtime_root/Wan2GP"
-runtime_venv="$runtime_root/venv"
+source_root="$ltx23_root/Wan2GP"
+runtime_venv="$ltx23_root/venv"
 runtime_python="$runtime_venv/bin/python"
 python_version="3.11.14"
+torch_packages=(torch==2.10.0 torchvision==0.25.0 torchaudio==2.10.0)
 lightx2v_kernel_url="https://github.com/deepbeepmeep/kernels/releases/download/Light2xv/lightx2v_kernel-0.0.2+torch2.10.0-cp311-abi3-linux_x86_64.whl"
 runtime_patches=(
   "$repo_root/patches/ltx23/0001-skip-unused-negative-text-conditioning.patch"
@@ -34,7 +34,7 @@ command -v "$python_bootstrap" >/dev/null 2>&1 || die \
   "Python bootstrap is not executable: $python_bootstrap"
 
 if [[ ! -d "$source_root/.git" ]]; then
-  run mkdir -p "$runtime_root"
+  run mkdir -p "$ltx23_root"
   run git clone --filter=blob:none --no-checkout \
     https://github.com/deepbeepmeep/Wan2GP.git "$source_root"
 elif ! git -C "$source_root" diff --quiet || ! git -C "$source_root" diff --cached --quiet; then
@@ -69,12 +69,10 @@ if sys.version_info[:2] != (3, 11):
 PY
 
 run "$runtime_python" -m pip install --upgrade pip "setuptools<82" wheel packaging
-run "$runtime_python" -m pip install \
-  torch==2.10.0 \
-  torchvision==0.25.0 \
-  torchaudio==2.10.0 \
-  --index-url https://download.pytorch.org/whl/cu130
-run "$runtime_python" -m pip install -r "$source_root/requirements.txt"
+run "$runtime_python" -m pip install "${torch_packages[@]}" --index-url https://download.pytorch.org/whl/cu130
+# The NVFP4 kernel is built for this Torch ABI. Keep the same pins while
+# resolving WanGP's transitive dependencies, which can otherwise replace it.
+run "$runtime_python" -m pip install "${torch_packages[@]}" -r "$source_root/requirements.txt"
 run "$runtime_python" -m pip install "$lightx2v_kernel_url"
 
 run env PYTHONPATH="$source_root" "$runtime_python" - <<'PY'

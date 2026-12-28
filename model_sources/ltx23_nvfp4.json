@@ -1,0 +1,86 @@
+{
+  "target_hardware": {
+    "gpu": "RTX 5070 Ti",
+    "vram_gb": 16,
+    "runtime": "Wan2GP LTX-2.3 22B NVFP4"
+  },
+  "downloads": [
+    {
+      "name": "ltx23-nvfp4",
+      "repo_id": "DeepBeepMeep/LTX-2",
+      "revision": "4fb43a411b3ca742da2de7dd33fc7648018c663c",
+      "local_path": "ckpts",
+      "include": [
+        "gemma-3-12b-it-qat-q4_0-unquantized/added_tokens.json",
+        "gemma-3-12b-it-qat-q4_0-unquantized/chat_template.json",
+        "gemma-3-12b-it-qat-q4_0-unquantized/config_light.json",
+        "gemma-3-12b-it-qat-q4_0-unquantized/gemma-3-12b-it-qat-q4_0-unquantized_quanto_bf16_int8.safetensors",
+        "gemma-3-12b-it-qat-q4_0-unquantized/generation_config.json",
+        "gemma-3-12b-it-qat-q4_0-unquantized/preprocessor_config.json",
+        "gemma-3-12b-it-qat-q4_0-unquantized/processor_config.json",
+        "gemma-3-12b-it-qat-q4_0-unquantized/special_tokens_map.json",
+        "gemma-3-12b-it-qat-q4_0-unquantized/tokenizer.json",
+        "gemma-3-12b-it-qat-q4_0-unquantized/tokenizer.model",
+        "gemma-3-12b-it-qat-q4_0-unquantized/tokenizer_config.json",
+        "ltx-2.3-22b-dev-nvfp4_diffusion_model.safetensors",
+        "ltx-2.3-22b-ic-lora-hdr-scene-emb.safetensors",
+        "ltx-2.3-22b_audio_vae.safetensors",
+        "ltx-2.3-22b_embeddings_connector.safetensors",
+        "ltx-2.3-22b_text_embedding_projection.safetensors",
+        "ltx-2.3-22b_vae.safetensors",
+        "ltx-2.3-22b_vocoder.safetensors",
+        "ltx-2.3-spatial-upscaler-x2-1.1.safetensors",
+        "ltx-2.3-temporal-upscaler-x2-1.0.safetensors"
+      ]
+    },
+    {
+      "name": "ltx23-distilled-lora",
+      "repo_id": "DeepBeepMeep/LTX-2",
+      "revision": "4fb43a411b3ca742da2de7dd33fc7648018c663c",
+      "local_path": "loras/ltx2",
+      "include": [
+        "ltx-2.3-22b-distilled-lora-384.safetensors"
+      ]
+    },
+    {
+      "name": "wangp-auxiliary",
+      "repo_id": "DeepBeepMeep/Wan2.1",
+      "revision": "60fb1c3e42131a9fb04ae4e0c6d489efba5e9f12",
+      "local_path": "ckpts",
+      "include": [
+        "chinese-wav2vec2-base/config.json",
+        "chinese-wav2vec2-base/preprocessor_config.json",
+        "chinese-wav2vec2-base/pytorch_model.bin",
+        "depth/depth_anything_v2_vitl.pth",
+        "flow/raft-things.pth",
+        "mask/config.json",
+        "mask/matanyone.safetensors",
+        "mask/sam_vit_h_4b8939_fp16.safetensors",
+        "pose/dw-ll_ucoco_384.onnx",
+        "pose/yolox_l.onnx",
+        "pyannote/pyannote_model_wespeaker-voxceleb-resnet34-LM.bin",
+        "pyannote/pytorch_model_segmentation-3.0.bin",
+        "roformer/download_checks.json",
+        "roformer/model_bs_roformer_ep_317_sdr_12.9755.ckpt",
+        "roformer/model_bs_roformer_ep_317_sdr_12.9755.yaml",
+        "scribble/netG_A_latest.pth",
+        "wav2vec/config.json",
+        "wav2vec/feature_extractor_config.json",
+        "wav2vec/model.safetensors",
+        "wav2vec/preprocessor_config.json",
+        "wav2vec/special_tokens_map.json",
+        "wav2vec/tokenizer_config.json",
+        "wav2vec/vocab.json"
+      ]
+    },
+    {
+      "name": "wangp-det-align",
+      "repo_id": "DeepBeepMeep/HunyuanVideo",
+      "revision": "a2568b5660fcbdc56c83d22e7f91d376fb0d9825",
+      "local_path": "ckpts",
+      "include": [
+        "det_align/detface.pt"
+      ]
+    }
+  ]
+}
