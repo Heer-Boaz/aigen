@@ -192,7 +192,8 @@ def pause_after_publication(event):
     if event.get('status') == 'completed':
         Path(sys.argv[4]).touch()
         while True: time.sleep(1)
-execute_workflow(compile_workflow_run(load_workflow_document(Path(sys.argv[1]))),
+source = Path(sys.argv[1])
+execute_workflow(compile_workflow_run(load_workflow_document(source), base_dir=source.parent),
                  runs_root=Path(sys.argv[2]), run_id=sys.argv[3], progress=SILENT_STATUS,
                  event_sink=pause_after_publication)
 """

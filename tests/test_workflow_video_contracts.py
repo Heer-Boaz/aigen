@@ -52,7 +52,7 @@ class WorkflowVideoContractTests(unittest.TestCase):
         document = self.root / "video.json"
         save_workflow_document(graph, document)
         graph = load_workflow_document(document)
-        compiled = compile_workflow_run(graph)
+        compiled = compile_workflow_run(graph, base_dir=self.root)
         nodes = [n for n in graph.nodes if isinstance(n, Ltx23Node)]
         self.assertEqual([n.config.seed for n in nodes], cli.seed)
         self.assertEqual([graph.node(w.source.node_id).config.frame for w in compiled.node("video1").incoming["keyframes"]], [0, 32, 16])
@@ -69,7 +69,7 @@ class WorkflowVideoContractTests(unittest.TestCase):
         buffer = WorkflowEditBuffer(graph)
         buffer.update_node_config("keyframe3", "frame", "32")
         with self.assertRaisesRegex(ValueError, "duplicate"):
-            compile_workflow_run(buffer.document)
+            compile_workflow_run(buffer.document, base_dir=self.root)
 
     def test_anime_form_fit_and_hunyuan_missing_runtime_preflight(self):
         form = VideoForm()
@@ -81,7 +81,7 @@ class WorkflowVideoContractTests(unittest.TestCase):
         self.populate(form)
         command, _, _ = form.generation_command()
         cli = build_parser().parse_args(command[3:])
-        compiled = compile_workflow_run(video_form_workflow(form))
+        compiled = compile_workflow_run(video_form_workflow(form), base_dir=self.root)
         node = compiled.node("video1")
         self.assertEqual(node.config.settings.keyframe_fit, cli.keyframe_fit)
         self.assertEqual(set(node.incoming), {"start", "end"})
@@ -91,7 +91,7 @@ class WorkflowVideoContractTests(unittest.TestCase):
         self.assertIsInstance(graph.node("video1"), HunyuanI2VNode)
         with patch("aigen.generation.hunyuanvideo15._runtime_root", return_value=self.root / "missing"):
             with self.assertRaisesRegex(ValueError, "Hunyuan node video1.*runtime"):
-                compile_workflow_run(graph)
+                compile_workflow_run(graph, base_dir=self.root)
 
     def test_fit_policy_changes_only_the_prepared_canvas(self):
         image = Image.new("RGB", (40, 20), "blue")

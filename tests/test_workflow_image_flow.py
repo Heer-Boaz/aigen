@@ -66,7 +66,7 @@ class ImageFlowTests(unittest.TestCase):
         return ImageEditBatchResult(backend=request.backend, outputs=tuple(outputs))
 
     def run_collection(self):
-        return execute_workflow(compile_workflow_run(self.buffer.document, target_node_ids=(self.collection,)), runs_root=self.root, progress=SILENT_STATUS)
+        return execute_workflow(compile_workflow_run(self.buffer.document, target_node_ids=(self.collection,), base_dir=self.root), runs_root=self.root, progress=SILENT_STATUS)
 
     def test_seed_granularity_history_and_original_metadata(self):
         first = self.run_collection()
@@ -103,7 +103,7 @@ class ImageFlowTests(unittest.TestCase):
                 Image.new("RGB", (32, 48), (0, 255, 0)).save(self.source)
 
         with patch("aigen.workflow_execution.run_image_edit_batch", side_effect=generate):
-            first = execute_workflow(compile_workflow_run(self.buffer.document, target_node_ids=(self.collection,)),
+            first = execute_workflow(compile_workflow_run(self.buffer.document, target_node_ids=(self.collection,), base_dir=self.root),
                                      runs_root=self.root, progress=SILENT_STATUS, event_sink=replace_source)
         image = load_node_result(first.node_manifests["edit"]).outputs["image"]
         self.assertEqual(Path(image.path).read_bytes(), original)
@@ -128,7 +128,7 @@ class ImageFlowTests(unittest.TestCase):
         # The old generator can become invalid without changing the saved choice.
         self.buffer = WorkflowEditBuffer(loaded)
         self.buffer.update_node_config("source", "path", "absent.png")
-        compiled = compile_workflow_run(self.buffer.document)
+        compiled = compile_workflow_run(self.buffer.document, base_dir=self.root)
         self.assertEqual(set(compiled.execution_order), {self.selection, "next"})
         execute_workflow(compiled, runs_root=self.root, progress=SILENT_STATUS)
         self.assertEqual(self.calls[-1], 81)
@@ -152,7 +152,7 @@ class ImageFlowTests(unittest.TestCase):
 
     def test_unselected_continuation_fails_before_generation(self):
         with self.assertRaisesRegex(ValueError, "choose and save an image"):
-            compile_workflow(self.buffer.document)
+            compile_workflow(self.buffer.document, base_dir=self.root)
         self.assertEqual(self.calls, [])
 
     def test_old_result_without_content_hash_still_resolves_against_immutable_cache(self):

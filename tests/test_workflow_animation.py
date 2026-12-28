@@ -211,7 +211,7 @@ class AnimationWorkflowTests(unittest.TestCase):
         self.execute(graph, targets)
         self.assertEqual(list((self.root / "out").iterdir()), [self.root / "out" / "pack.png"])
         with self.assertRaisesRegex(ValueError, "already exists"):
-            compile_workflow_run(graph, target_node_ids=targets)
+            compile_workflow_run(graph, target_node_ids=targets, base_dir=EXAMPLES)
 
     def test_rejects_directory_as_single_sheet_or_reference(self):
         graph = load_workflow_document(EXAMPLES / "animation-compare.json")

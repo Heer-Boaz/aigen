@@ -125,7 +125,7 @@ class WorkflowImageTransformTests(unittest.TestCase):
         graph = WorkflowGraph(name="Batch", nodes=tuple(nodes), connections=wires)
         bound, targets = bind_directories(graph, ("transfer",), input_dir=inputs,
                                           output_dir=outputs, source="input")
-        workflow = compile_workflow_run(bound, target_node_ids=targets)
+        workflow = compile_workflow_run(bound, target_node_ids=targets, base_dir=tmp_path)
         assert "palette" not in workflow.nodes
         execute_workflow(workflow, runs_root=tmp_path / "runs", progress=SILENT_STATUS)
         assert sorted(p.name for p in outputs.iterdir()) == ["one 1.PNG", "two.webp"]
@@ -134,12 +134,12 @@ class WorkflowImageTransformTests(unittest.TestCase):
                 assert image.size == (8, 6)
                 assert image.getpixel((0, 0)) == (50, 50, 50, 128)
         with self.assertRaisesRegex(ValueError, "already exists"):
-            compile_workflow_run(bound, target_node_ids=targets)
+            compile_workflow_run(bound, target_node_ids=targets, base_dir=tmp_path)
 
         editor = WorkflowEditBuffer(bound)
         for threshold, alpha, status in ((128, 255, "completed"), (129, 0, "completed"), (128, 255, "reused")):
             editor.update_node_config("alpha", "threshold", threshold)
-            workflow = compile_workflow_run(editor.document, target_node_ids=("alpha",))
+            workflow = compile_workflow_run(editor.document, target_node_ids=("alpha",), base_dir=tmp_path)
             run = execute_workflow(workflow, runs_root=tmp_path / "runs", progress=SILENT_STATUS)
             self.assertEqual(load_node_result(run.node_manifests["transfer"]).status, "reused")
             self.assertEqual(load_node_result(run.node_manifests["alpha"]).status, status)

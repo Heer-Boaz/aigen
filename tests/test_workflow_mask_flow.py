@@ -87,7 +87,7 @@ class WorkflowMaskFlowTests(unittest.TestCase):
                            "width": case.width, "height": case.height, "seed": output.seed})
 
     def run_graph(self):
-        return execute_workflow(compile_workflow_run(self.graph), runs_root=self.root, progress=SILENT_STATUS)
+        return execute_workflow(compile_workflow_run(self.graph, base_dir=self.root), runs_root=self.root, progress=SILENT_STATUS)
 
     def test_mask_cache_refine_raw_audit_and_original_rgba_preservation(self):
         path = self.root / "workflow.json"

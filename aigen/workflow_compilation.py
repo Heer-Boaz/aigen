@@ -32,7 +32,6 @@ from aigen.generation.image_edit import (
     validate_image_edit_inputs,
 )
 from aigen.manifest_io import ManifestIOError
-from aigen.runtime_profiles import PROJECT_ROOT
 from aigen.workflow_batch import CompiledImageExport, directory_names, plan_export, plan_gif_export
 from aigen.workflow_frame_finishing import CompiledFrameExport, check_frame_table, plan_frame_export
 from aigen.workflow_graph import (
@@ -290,7 +289,7 @@ class CompiledWorkflow:
 
 
 def compile_workflow(
-    document: WorkflowGraph, *, target_node_ids: Sequence[str] | None = None, base_dir: Path = PROJECT_ROOT,
+    document: WorkflowGraph, *, base_dir: Path, target_node_ids: Sequence[str] | None = None,
 ) -> CompiledWorkflow:
     scope = document.execution_scope(target_node_ids)
     incoming = document.execution_inputs()
@@ -410,7 +409,7 @@ def compile_workflow(
 
 
 def compile_workflow_run(
-    document: WorkflowGraph, *, target_node_ids: Sequence[str] | None = None, base_dir: Path = PROJECT_ROOT,
+    document: WorkflowGraph, *, base_dir: Path, target_node_ids: Sequence[str] | None = None,
 ) -> CompiledWorkflow:
     scope = document.execution_scope(target_node_ids)
     compiled = compile_workflow(_resolve_random_seeds(document, scope), target_node_ids=target_node_ids, base_dir=base_dir)

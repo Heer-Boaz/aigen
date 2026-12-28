@@ -44,7 +44,7 @@ class WorkflowResultContractTests(unittest.TestCase):
             request = build_parser().parse_args(command[3:])
             graph = image_form_workflow(form)
             edit = graph.node("edit")
-            compiled = compile_workflow(graph, target_node_ids=("edit",))
+            compiled = compile_workflow(graph, target_node_ids=("edit",), base_dir=source.parent)
             self.assertEqual(compiled.execution_order, ("reference1", "edit"))
             self.assertEqual(edit.config.seed, 0)
             self.assertEqual(edit.config.prompt, request.prompt)

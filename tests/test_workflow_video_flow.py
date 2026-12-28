@@ -57,7 +57,7 @@ class WorkflowVideoTests(unittest.TestCase):
 
     def execute(self, buffer):
         with patch("aigen.workflow_execution._node_progress", return_value=SILENT_STATUS):
-            return execute_workflow(compile_workflow_run(buffer.document), runs_root=self.root / "workflows", progress=SILENT_STATUS)
+            return execute_workflow(compile_workflow_run(buffer.document, base_dir=self.root), runs_root=self.root / "workflows", progress=SILENT_STATUS)
 
     def test_import_process_assemble_reuses_pixels_but_carries_current_timing_and_audio(self):
         buffer = self.graph()

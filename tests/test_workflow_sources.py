@@ -98,7 +98,7 @@ class WorkflowSourceTests(unittest.TestCase):
                                        output=pack_path, overwrite=False)
         graph = WorkflowGraph(name="Pack capture", nodes=(ReferencePackNode(
             id="pack", title="Pack", config=ReferencePackConfig(path=str(pack_path))),), connections=())
-        compiled = compile_workflow_run(graph)
+        compiled = compile_workflow_run(graph, base_dir=self.root)
         original_pack = pack_path.read_bytes()
         build_character_reference_pack(character_id="test-subject", references=dict(zip(("a", "b"), reversed(paths))),
                                        output=pack_path, overwrite=True)
@@ -121,7 +121,7 @@ class WorkflowSourceTests(unittest.TestCase):
         build_character_reference_pack(character_id="test-subject", references={"a": source}, output=path, overwrite=False)
         graph = WorkflowGraph(name="Pack revision", nodes=(ReferencePackNode(
             id="pack", title="Pack", config=ReferencePackConfig(path=str(path))),), connections=())
-        compiled = compile_workflow_run(graph)
+        compiled = compile_workflow_run(graph, base_dir=self.root)
         build_character_reference_pack(character_id="test-subject", references={"b": source}, output=path, overwrite=True)
         with self.assertRaisesRegex(WorkflowExecutionError, "pack changed after compilation"):
             execute_workflow(compiled, runs_root=self.root / "runs", progress=SILENT_STATUS)
@@ -139,7 +139,7 @@ class WorkflowSourceTests(unittest.TestCase):
         write_lora("diffusion_model.double_blocks.0.img_attn.qkv")
         graph = WorkflowGraph(name="LoRA intake", nodes=(LoraSourceNode(
             id="adapter", title="Adapter", config=LoraSourceConfig(path=str(path))),), connections=())
-        compiled = compile_workflow_run(graph)
+        compiled = compile_workflow_run(graph, base_dir=self.root)
         self.assertEqual(compiled.node("adapter").config.architecture, "flux2-klein")
         previous = path.stat()
         write_lora("diffusion_model.transformer_blocks.0.attn.to_q")
@@ -147,7 +147,7 @@ class WorkflowSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(WorkflowExecutionError, "LoRA architecture changed after compilation"):
             execute_workflow(compiled, runs_root=self.root / "runs", progress=SILENT_STATUS)
         self.assertFalse(list(self.root.glob("runs/runs/*/*/nodes/adapter/result.json")))
-        fresh = compile_workflow_run(graph)
+        fresh = compile_workflow_run(graph, base_dir=self.root)
         self.assertEqual(fresh.node("adapter").config.architecture, "qwen-image")
         execute_workflow(fresh, runs_root=self.root / "runs", progress=SILENT_STATUS)
 

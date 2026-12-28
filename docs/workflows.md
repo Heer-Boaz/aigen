@@ -385,6 +385,8 @@ no color. Use spatially corresponding images for this operation.
    Absolute paths stay fixed. The editor uses the project root for unsaved
    documents. After saving, the file picker records paths relative to the
    workflow so you can move a folder containing a workflow and its assets.
+   When compiling a graph directly in Python, pass `base_dir=path.parent`
+   for the document you loaded. A graph alone has no file location.
 
 The run checks for duplicate and existing output paths before starting.
 Use a fresh destination to repeat an export. Each file is published atomically.

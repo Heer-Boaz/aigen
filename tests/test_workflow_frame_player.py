@@ -71,7 +71,7 @@ class AnimatedExportTests(unittest.TestCase):
 
     def test_save_routes_frames_to_loop_archive_and_overview(self):
         doc = animation_workflow_template()
-        run = execute_workflow(compile_workflow_run(doc, target_node_ids=("fit",)),
+        run = execute_workflow(compile_workflow_run(doc, target_node_ids=("fit",), base_dir=self.root),
                                runs_root=self.root / "runs", progress=SILENT_STATUS)
         paths = [self.root / f"demo.{ext}" for ext in ("apng", "zip", "png", "gif")]
         selections = parse_saves(doc, [f"fit={path}" for path in paths])
@@ -138,7 +138,7 @@ class FramePlayerTests(unittest.IsolatedAsyncioTestCase):
     async def test_step_scrub_compare_play_pause_and_export_in_results(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         doc = animation_workflow_template()
-        run = execute_workflow(compile_workflow_run(doc, target_node_ids=("fit",)), runs_root=root / "runs",
+        run = execute_workflow(compile_workflow_run(doc, target_node_ids=("fit",), base_dir=root), runs_root=root / "runs",
                                progress=SILENT_STATUS)
         async with open_editor(doc, root, size=(106, 34)) as (app, editor, pilot, filename):
             result = WorkflowResults(doc, "fit", root / "runs")

@@ -98,7 +98,7 @@ class WorkflowVideoBatchingTests(unittest.TestCase):
         ) for seed, path in paths.items()), on_output)
 
     def execute(self, buffer):
-        return execute_workflow(compile_workflow_run(buffer.document), runs_root=self.root / "workflows", progress=SILENT_STATUS)
+        return execute_workflow(compile_workflow_run(buffer.document, base_dir=self.root), runs_root=self.root / "workflows", progress=SILENT_STATUS)
 
     def test_compatible_seeds_share_one_sweep_and_cache_invalidation_is_per_seed(self):
         for backend in ("anime", "ltx"):

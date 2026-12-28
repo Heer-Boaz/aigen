@@ -47,7 +47,7 @@ class WorkflowInterruptionTests(unittest.TestCase):
                 raise KeyboardInterrupt()
 
         with self.assertRaises(KeyboardInterrupt):
-            execute_workflow(compile_workflow_run(self.graph), runs_root=self.root,
+            execute_workflow(compile_workflow_run(self.graph, base_dir=self.root), runs_root=self.root,
                              progress=SILENT_STATUS, event_sink=interrupt)
         self.assert_interrupted(self.root)
 
@@ -58,7 +58,7 @@ class WorkflowInterruptionTests(unittest.TestCase):
 
         with patch("aigen.workflow_execution._write_node_manifest", side_effect=interrupt_after_write):
             with self.assertRaises(KeyboardInterrupt):
-                execute_workflow(compile_workflow_run(self.graph), runs_root=self.root, progress=SILENT_STATUS)
+                execute_workflow(compile_workflow_run(self.graph, base_dir=self.root), runs_root=self.root, progress=SILENT_STATUS)
         self.assert_interrupted(self.root)
 
     def test_cli_signals_share_interruption_and_restore_handlers(self):
@@ -98,7 +98,7 @@ class WorkflowInterruptionTests(unittest.TestCase):
                 raise SystemExit(137)
 
         with self.assertRaises(SystemExit):
-            execute_workflow(compile_workflow_run(graph), runs_root=self.root, run_id=run_id,
+            execute_workflow(compile_workflow_run(graph, base_dir=self.root), runs_root=self.root, run_id=run_id,
                              progress=SILENT_STATUS, event_sink=exit_after_publication)
         state_path = run_dir / "run.json"
         before = json.loads(state_path.read_text())
@@ -121,7 +121,7 @@ class WorkflowInterruptionTests(unittest.TestCase):
         self.assertEqual(state_path.read_bytes(), finalized)
 
     def test_assigned_run_id_cannot_escape_or_overwrite_an_attempt(self):
-        compiled = compile_workflow_run(self.graph)
+        compiled = compile_workflow_run(self.graph, base_dir=self.root)
         with self.assertRaisesRegex(ValueError, "invalid workflow run id"):
             execute_workflow(compiled, runs_root=self.root, run_id="../../outside", progress=SILENT_STATUS)
         run_id = new_workflow_run_id()

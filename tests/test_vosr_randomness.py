@@ -85,7 +85,7 @@ class VosrRandomnessTests(unittest.TestCase):
                     wires.append(WorkflowConnection(id=f"wire-{name}", source=NodePortRef(node_id=f"src-{name}", port="image"),
                                                     target=NodePortRef(node_id=name, port="image")))
                 graph = WorkflowGraph(name="Randomness", nodes=nodes, connections=wires)
-                result = execute_workflow(compile_workflow_run(graph), runs_root=root, progress=SILENT_STATUS)
+                result = execute_workflow(compile_workflow_run(graph, base_dir=directory), runs_root=root, progress=SILENT_STATUS)
                 return {name: (sha256_file(Path(result.terminal_outputs[name]["image"].path)),
                                json.loads(result.node_manifests[name].read_text())["signature"]) for name in names}
 

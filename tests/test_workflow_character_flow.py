@@ -75,7 +75,7 @@ class CharacterWorkflowTests(unittest.TestCase):
         return ImageEditBatchResult(backend=request.backend, outputs=tuple(outputs))
 
     def run_graph(self):
-        return execute_workflow(compile_workflow_run(self.graph), runs_root=self.root, progress=SILENT_STATUS)
+        return execute_workflow(compile_workflow_run(self.graph, base_dir=self.root), runs_root=self.root, progress=SILENT_STATUS)
 
     def test_selection_metadata_cache_and_audit_configuration(self):
         self.responses = ['{"passed":true,"image_index":3,"regions":[]}'] * 2
@@ -138,7 +138,7 @@ class CharacterWorkflowTests(unittest.TestCase):
         scene = WorkflowConnection(id="scene", source=NodePortRef(node_id="source", port="image"),
                                    target=NodePortRef(node_id="edit", port="scene"))
         with self.assertRaisesRegex(ValueError, "explicit Qwen"):
-            compile_workflow_run(self.graph.model_copy(update={"connections": (*self.graph.connections, scene)}))
+            compile_workflow_run(self.graph.model_copy(update={"connections": (*self.graph.connections, scene)}), base_dir=self.root)
 
     def test_scene_and_pose_share_framing_and_audit_image_numbering(self):
         from aigen.canny_control import CannyControl

@@ -333,7 +333,7 @@ class WorkflowPropertyUITests(unittest.IsolatedAsyncioTestCase):
                 )),
             ), connections=(WorkflowConnection(id="wire", source=NodePortRef(node_id="source", port="image"),
                                                target=NodePortRef(node_id="edit", port="references")),))
-            compiled = compile_workflow(graph)
+            compiled = compile_workflow(graph, base_dir=directory)
             async with open_editor(graph, directory) as (app, editor, pilot, path):
                 await select_node(app, editor, pilot, "edit")
                 self.assertEqual(app.workflow_buffer.document, graph)
