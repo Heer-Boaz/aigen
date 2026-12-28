@@ -16,6 +16,8 @@ The basic cutting and comparison examples run locally without model downloads.
 | Timed sprites | [Export a GIF at two speeds](../assets/workflows/animation-gif.json) | Adjust the two timings and the output directory. The example replaces `runs/animation-gif/coin.gif` each time. |
 | Two versions | [Compare two animations](../assets/workflows/animation-compare.json) | Point each image at a sheet. The sample aligns the second copy of the same sheet. For a direct A/B check connect Candidate frames straight to Compare frames. |
 | Several sizes or filters | [Comparison grid](../assets/workflows/comparison-grid.json) | Choose a few poses in **Pick frames**. Compare the same poses at two sizes with nearest and Lanczos sampling. |
+| Two drawings of one pose | [Optimal seam](../assets/workflows/optimal-seam.json) | [Join a local detail](workflows.md#optimal-seam) and inspect the path. Choose one frame per drawing. |
+| A fixed game screen | [Compose canvas](../assets/workflows/compose-canvas.json) | [Place layers and check their spacing](workflows.md#compose-canvas) before a foreground image covers them. |
 | Several downscales | [Select and combine sprite variants](../assets/workflows/sprite-variants.json) | Compare three filters on the CPU, choose twice with different priorities, and restore small details. |
 | Multiple models and seeds | [Choose between Wu and XPixel seeds](../assets/workflows/sprite-seeds.json) | Try four poses with Wu, three XPixel seeds and their median. Requires both local models. |
 | Characters on one screen | [Sprite lineup](../assets/workflows/sprite-lineup.json) | Set a standing height in game pixels and the relative lengths of the figures. |

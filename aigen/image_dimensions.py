@@ -4,6 +4,25 @@ from math import gcd, log, sqrt
 from typing import Sequence
 
 
+Box = tuple[int, int, int, int]
+Point = tuple[int, int]
+
+
+def parse_point(text: str, label: str) -> Point:
+    try:
+        x, y = map(int, text.split())
+    except ValueError:
+        raise ValueError(f"{label} needs two whole numbers x y") from None
+    return x, y
+
+
+def intersection(a: Box, b: Box) -> Box | None:
+    """Intersect half-open rectangles in the same coordinate system."""
+    x, y = max(a[0], b[0]), max(a[1], b[1])
+    right, bottom = min(a[2], b[2]), min(a[3], b[3])
+    return (x, y, right, bottom) if x < right and y < bottom else None
+
+
 def pivot_point(size: tuple[int, int], pivot: str) -> tuple[int, int]:
     """The middle of the bottom edge or the middle of the whole frame."""
     return size[0] // 2, size[1] if pivot == "bottom" else size[1] // 2

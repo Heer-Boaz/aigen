@@ -17,6 +17,7 @@ dependencies = [
   "numpy>=2",
   "Pillow>=10",
   "pydantic>=2.10",
+  "scikit-image>=0.26,<0.27",
   "scipy>=1.18",
   # Textual #6687 fixes multiline undo across scrollbar changes; based on v8.2.8.
   "textual @ git+https://github.com/Textualize/textual.git@aff7b76b5157c38a87ccf0aec1f57df63f398ac5",

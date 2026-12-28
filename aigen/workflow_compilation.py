@@ -10,6 +10,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Literal, TypeAlias
 
+from aigen.canvas_composition import CanvasPlan, plan_canvas
 from aigen.character_reference_models import CharacterReferenceError
 from aigen.character_reference_pack import (
     LoadedCharacterReferencePack,
@@ -32,11 +33,13 @@ from aigen.generation.image_edit import (
     validate_image_edit_inputs,
 )
 from aigen.manifest_io import ManifestIOError
+from aigen.optimal_seam import SeamPlan, plan_seam
 from aigen.workflow_batch import CompiledImageExport, directory_names, plan_export, plan_gif_export
 from aigen.workflow_frame_finishing import CompiledFrameExport, check_frame_table, plan_frame_export
 from aigen.workflow_graph import (
     ResizeNode, ResizeConfig,
     ColorTransferNode, ColorTransferConfig,
+    ComposeCanvasNode, OptimalSeamNode,
     AlphaThresholdNode, AlphaThresholdConfig, RemoveBackgroundNode, RemoveBackgroundConfig,
     PaletteReductionNode, PaletteReductionConfig,
     AnimeGenI2VNode,
@@ -237,6 +240,8 @@ CompiledNodeConfig: TypeAlias = (
     | CompiledCharacterRefineConfig
     | ResizeConfig
     | ColorTransferConfig
+    | CanvasPlan
+    | SeamPlan
     | AlphaThresholdConfig
     | RemoveBackgroundConfig
     | PaletteReductionConfig
@@ -354,7 +359,7 @@ def compile_workflow(
             raise ValueError(f"{node.id} requires a single image, received a directory")
         if batch_source:
             names = next(parent.image_names for parent in parents if parent.batch_source)
-        elif isinstance(node, AnimationNode):
+        elif isinstance(node, (AnimationNode, ComposeCanvasNode, OptimalSeamNode)):
             names = (f"{node.id}.png",) if node_definition(node.kind).output("image") else ()
         elif isinstance(node, ColorTransferNode):
             names = compiled_nodes[node_incoming["target"][0].source.node_id].image_names
@@ -416,6 +421,8 @@ def compile_workflow_run(
 
 
 def execution_config_payload(config: CompiledNodeConfig) -> dict[str, object]:
+    if isinstance(config, (SeamPlan, CanvasPlan)):
+        return asdict(config)
     if isinstance(config, XPixelConfig):
         return {**config.model_dump(mode="json"), "seed": _execution_seed(config.seed_mode, config.seed)}
     if isinstance(config, AnimationConfig):
@@ -521,6 +528,13 @@ def _execution_seed(
 
 def _compile_node_config(node: WorkflowNode, *, input_ports: Mapping[str, Sequence[WorkflowConnection]],
                          base_dir: Path) -> CompiledNodeConfig:
+    if isinstance(node, (OptimalSeamNode, ComposeCanvasNode)):
+        try:
+            if isinstance(node, OptimalSeamNode):
+                return plan_seam(node.config)
+            return plan_canvas(node.config, [wire.source.layer_key for wire in input_ports["layers"]])
+        except ValueError as error:
+            raise ValueError(f"{node.id}: {error}") from error
     if isinstance(node, AnimationNode):
         check_frame_table(node, input_ports)
         return node.config

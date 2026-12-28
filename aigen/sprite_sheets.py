@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
 
+from aigen.image_dimensions import Box, Point
 from aigen.image_io import open_image
 from aigen.sprite_regions import AlphaRegions, alpha_regions
 from aigen.workflow_graph import PackSpriteSheetConfig, SplitSpriteSheetConfig
@@ -68,6 +69,24 @@ def parse_areas(text: str) -> list[tuple[int, ...]]:
     return areas
 
 
+def parse_rectangle(text: str, label: str) -> Box | None:
+    if not text.strip():
+        return None
+    areas = parse_areas(text)
+    if len(areas) != 1 or len(areas[0]) != 4:
+        raise ValueError(f"{label} is one rectangle: left top right bottom in pixels")
+    return areas[0]
+
+
+def polygon_mask(box: Box, points: Iterable[Point]) -> Image.Image:
+    """Include the outline pixels and translate only the mask, never the source."""
+    left, top, right, bottom = box
+    mask = Image.new("1", (right - left, bottom - top))
+    # Pillow inverts a mode 1 sample byte by byte. Use 255 so its inverse is zero.
+    ImageDraw.Draw(mask).polygon([(x - left, y - top) for x, y in points], fill=255)
+    return mask
+
+
 def _cut_areas(sheet: Image.Image, regions: AlphaRegions, areas: Sequence[tuple[int, ...]]) -> Iterator[Image.Image]:
     pixels = np.where((regions.labels > 0)[..., None], np.asarray(sheet), 0)
     for number, area in enumerate(areas, 1):
@@ -78,8 +97,7 @@ def _cut_areas(sheet: Image.Image, regions: AlphaRegions, areas: Sequence[tuple[
             raise ValueError(f"Area {number} sticks out of the sheet of {sheet.width}x{sheet.height}")
         frame = pixels[top:bottom, left:right]
         if len(area) > 4:
-            outline = Image.new("1", (right - left, bottom - top))
-            ImageDraw.Draw(outline).polygon([(x - left, y - top) for x, y in zip(area[::2], area[1::2])], fill=1)
+            outline = polygon_mask(box, zip(area[::2], area[1::2]))
             frame = np.where(np.asarray(outline)[..., None], frame, 0)
         yield Image.fromarray(np.ascontiguousarray(frame, dtype=np.uint8))
 

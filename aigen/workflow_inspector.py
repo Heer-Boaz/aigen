@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from textual import on
 from textual.app import ComposeResult
 from textual.containers import VerticalScroll
@@ -37,9 +39,11 @@ from aigen.workflow_graph import (
     ImageSelectionNode,
     ImagePostprocessNode, ImageSourceNode, ImageExportNode,
     AlphaThresholdNode, RemoveBackgroundNode, ColorTransferNode, ResizeNode, PaletteReductionNode,
+    ComposeCanvasNode, OptimalSeamNode,
     VosrPostprocessConfig,
     WorkflowGraph,
     WorkflowNode,
+    node_definition,
     Ltx23Node, HunyuanI2VNode, PositionedKeyframeNode, AudioSourceNode, AssembleVideoNode,
 )
 from aigen.generation.ltx23_settings import LTX23_MODEL_TYPES, LTX23_SOLVERS, LTX23_PHASES
@@ -63,6 +67,27 @@ class ConnectionOrderSelect(Select[int]):
         )
         self.connection_id = connection_id
         self.position = position
+
+
+def _canvas_layers(document: WorkflowGraph, node_id: str | None) -> tuple[tuple[str, str], ...]:
+    if node_id is None or not isinstance(document.node(node_id), ComposeCanvasNode):
+        return ()
+    sources = {node.id: node for node in document.nodes}
+    layers = []
+    for wire in document.incoming_connections()[node_id].get("layers", ()):
+        source = sources[wire.source.node_id]
+        name = source.title
+        if isinstance(source, ImageSourceNode) and source.config.path and name == node_definition(source.kind).label:
+            name = Path(source.config.path).name
+        if wire.source.port != "image":
+            name += f".{wire.source.port}"
+        layers.append((f"{wire.order + 1}. {name}", wire.source.layer_key))
+    return tuple(layers)
+
+
+def _position_text(node: ComposeCanvasNode, key: str) -> str:
+    position = node.config.positions.get(key)
+    return f"{position[0]} {position[1]}" if position is not None else ""
 
 
 class WorkflowInspector(VerticalScroll):
@@ -115,6 +140,7 @@ class WorkflowInspector(VerticalScroll):
         self.document = document
         self._node_id = selected_node_id
         self._connection_id = selected_connection_id
+        self._layers = _canvas_layers(document, selected_node_id)
         self._draft_editors: set[PropertyInput | PropertyTextArea] = set()
 
     @property
@@ -137,9 +163,13 @@ class WorkflowInspector(VerticalScroll):
                 if len(siblings) > 1:
                     yield Label("Input order", classes="workflow-inspector-heading")
                     yield ConnectionOrderSelect(connection.id, siblings.index(connection), len(siblings))
-                    yield Static("\n".join(f"{index + 1}. {self.document.node(wire.source.node_id).title}.{wire.source.port}"
-                                           for index, wire in enumerate(siblings)), markup=False,
-                                 classes="workflow-inspector-empty")
+                    if isinstance(target, ComposeCanvasNode):
+                        entries = [f"{label} · {_position_text(target, key)}"
+                                   for label, key in _canvas_layers(self.document, target.id)]
+                    else:
+                        entries = [f"{index + 1}. {self.document.node(wire.source.node_id).title}.{wire.source.port}"
+                                   for index, wire in enumerate(siblings)]
+                    yield Static("\n".join(entries), markup=False, classes="workflow-inspector-empty")
             else:
                 yield Label("Workflow", classes="workflow-inspector-heading")
                 yield PropertyRow(node_id=None, field_name="name", label="Name", value=self.document.name, annotation=str)
@@ -153,13 +183,24 @@ class WorkflowInspector(VerticalScroll):
         rows = {
             name: PropertyRow(node_id=node.id, field_name=name, label=_field_label(name),
                               value=getattr(node.config, name), annotation=type(node.config).model_fields[name].annotation,
-                              multiline=name in {"prompt", "negative_prompt", "offsets", "placements", "turns",
+                              multiline=name in {"prompt", "negative_prompt", "offsets", "placements", "turns", "contour",
                                                  "names", "row_labels", "column_labels", "pins"}, visible=name in visible,
-                              browse=name == "path", options=node_property_options(node, name),
+                              browse=name == "path", options=self._options(node, name),
                               placeholder=_field_placeholder(node, name))
-            for name in fields
+            for name in fields if name != "positions"
         }
-        yield from (rows[name] for name in primary)
+        for name in primary:
+            if name != "positions":
+                yield rows[name]
+                continue
+            yield Label("Layers · x y · back to front" if self._layers else "Connect layers to place them",
+                        classes="workflow-inspector-heading")
+            for label, key in self._layers:
+                row = PropertyRow(node_id=node.id, field_name=f"positions.{key}", label=label,
+                                  value=_position_text(node, key), annotation=str, placeholder="x y")
+                row.tooltip = f"{label} · {key} · x y from top left"
+                row.add_class("layer-position")
+                yield row
         with Collapsible(title="Advanced", collapsed=True, id="workflow-advanced"):
             yield PropertyRow(node_id=node.id, field_name="title", label="Title", value=node.title, annotation=str)
             yield from (rows[name] for name in fields if name not in primary)
@@ -167,6 +208,15 @@ class WorkflowInspector(VerticalScroll):
         with Collapsible(title="Node details", collapsed=not isinstance(node, ImageSelectionNode), id="workflow-node-help") as help_group:
             help_group.display = bool(text)
             yield Static(text, id="workflow-node-description", markup=False)
+
+    def _options(self, node: WorkflowNode, name: str) -> tuple[tuple[str, object], ...] | None:
+        if isinstance(node, ComposeCanvasNode) and name in ("check_left", "check_right"):
+            choices = (("Off", ""), *self._layers)
+            saved = getattr(node.config, name)
+            if saved and all(key != saved for _, key in self._layers):
+                return (*choices, (f"Disconnected · {saved}", saved))
+            return choices
+        return node_property_options(node, name)
 
     @on(Input.Changed)
     @on(TextArea.Changed)
@@ -230,6 +280,7 @@ class WorkflowInspector(VerticalScroll):
         self.document = document
         self._node_id = selected_node_id
         self._connection_id = selected_connection_id
+        self._layers = _canvas_layers(document, selected_node_id)
         if (document.workflow_id, self._projection()) == previous_projection:
             return
         if self._binding() != previous_binding or self._connection_id is not None:
@@ -245,10 +296,12 @@ class WorkflowInspector(VerticalScroll):
                 row.show_value(document.name)
             elif row.field_name == "title":
                 row.show_value(node.title)
+            elif row.field_name.startswith("positions."):
+                row.show_value(_position_text(node, row.field_name.removeprefix("positions.")))
             else:
                 row.show_value(
                     getattr(node.config, row.field_name),
-                    options=node_property_options(node, row.field_name),
+                    options=self._options(node, row.field_name),
                 )
                 row.display = row.field_name in visible_fields
                 if isinstance(row.editor, PropertyInput):
@@ -266,6 +319,7 @@ class WorkflowInspector(VerticalScroll):
             self.document.workflow_id,
             self._node_id,
             self._connection_id,
+            self._layers,
             (node.kind, type(node.config)) if node is not None else None,
         )
 
@@ -277,6 +331,7 @@ class WorkflowInspector(VerticalScroll):
                 node.kind,
                 node.title,
                 node.config,
+                self._layers,
             )
         if self._connection_id is not None:
             connection = next(
@@ -302,6 +357,13 @@ def _field_label(field_name: str) -> str:
 
 
 def _field_placeholder(node: WorkflowNode, field_name: str) -> str:
+    if isinstance(node, OptimalSeamNode):
+        if field_name in ("start", "end"):
+            return "x y or free edge"
+        if field_name == "window":
+            return "left top right bottom or overlap"
+    if isinstance(node, ComposeCanvasNode) and field_name == "region":
+        return "left top right bottom or full canvas"
     if isinstance(node, (ImageEditNode, CharacterEditNode)):
         if field_name in {"steps", "guidance", "strength"}:
             value = getattr(image_edit_backend_settings(node.config.backend), field_name)
@@ -371,6 +433,8 @@ def _config_fields(node: WorkflowNode) -> tuple[str, ...]:
 def _visible_config_fields(node: WorkflowNode) -> tuple[str, ...]:
     fields = _config_fields(node)
     hidden: set[str] = set()
+    if isinstance(node, OptimalSeamNode) and not node.config.keep.endswith("-contour") and not node.config.contour:
+        hidden.add("contour")
     if isinstance(node, ImageSourceNode) and node.config.mode == "file":
         hidden.add("filter")
     if isinstance(node, SplitSpriteSheetNode):
@@ -422,6 +486,20 @@ def _visible_config_fields(node: WorkflowNode) -> tuple[str, ...]:
     return tuple(field for field in fields if field not in hidden)
 
 def node_description(node: WorkflowNode) -> str:
+    if isinstance(node, OptimalSeamNode):
+        return ("Place B at offset x y in A. Window uses left top right bottom with right and bottom excluded. "
+                "Keep A above or below a left-to-right seam, or left or right of a top-to-bottom seam. "
+                "Blank start and end search the edges. Fixed points use x y in A. "
+                "Contour takes x y pairs from the end back to the start. "
+                "Join replaces the other side with B. Cutout keeps only the selected A pixels. "
+                "The line belongs to A. Tolerance 0 keeps every step. Preview marks the seam in pink. "
+                "Each input takes one picture or one selected frame.")
+    if isinstance(node, ComposeCanvasNode):
+        return ("Place each image or single frame at x y from the top left. Negative positions crop at the edges. "
+                "Change a connection's input order to restack layers. Positions follow the sources. "
+                "Use transparent or a color such as #102030. Choose both check layers to see overlap and "
+                "the smallest horizontal gap in Results. Region uses left top right bottom, excluding right and bottom. "
+                "In scripts, positions maps each source ID to [x, y]. Append .port for outputs other than image.")
     if isinstance(node.config, XPixelConfig):
         return ("XPixel draws a new pixel grid. Long side requests 12 to 96 pixels. "
                 "The model rounds the grid and limits its area. See Results for actual sizes. "

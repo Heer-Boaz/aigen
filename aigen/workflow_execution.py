@@ -38,7 +38,6 @@ from aigen.gif_export import export_gif
 from aigen.manifest_io import atomic_write_json, read_json, sha256_file
 from aigen.progress import (
     DEFAULT_PROGRESS_INTERVAL_SECONDS,
-    SILENT_STATUS,
     RuntimeStatus,
     StatusReporter,
 )
@@ -78,6 +77,7 @@ from aigen.workflow_document_io import save_workflow_document
 from aigen.workflow_graph import (
     ResizeNode,
     ColorTransferNode,
+    ComposeCanvasNode, OptimalSeamNode,
     AlphaThresholdNode, RemoveBackgroundNode,
     PaletteReductionNode,
     ArtifactType,
@@ -91,7 +91,6 @@ from aigen.workflow_graph import (
     BindMaskNode, SamSegmentNode, CharacterRefineNode,
     ImageCollectionNode,
     ImageSelectionNode,
-    ImageResultReference,
     ImagePostprocessNode,
     ImageSourceNode, ImageExportNode,
     LoraSourceNode,
@@ -570,12 +569,13 @@ def _map_images(
     node = compiled.node
     groups: dict[tuple[str, str], list[_PendingNodeExecution]] = {}
     signatures: dict[str, str] = {}
-    results: dict[str, ImageArtifact] = {}
+    results: dict[str, dict[str, ImageArtifact]] = {}
     reports: dict[str, object] = {}
     seen: set[str] = set()
 
     def collect(hit: NodeCacheHit) -> None:
-        results[hit.signature] = cast(ImageArtifact, hit.outputs["image"])
+        for port, artifact in hit.outputs.items():
+            results.setdefault(port, {})[hit.signature] = cast(ImageArtifact, artifact)
         if hit.details is not None:
             measured = hit.details.measured_outputs.get("image", {})
             if "report" in measured:
@@ -608,9 +608,10 @@ def _map_images(
         record_dir.mkdir(parents=True)
         _execute_group(group, node_cache=cache, node_progress_sink=progress,
                        record_dir=record_dir, on_completed=completed)
-    output = _image_batch({name: results[key] for name, key in signatures.items()})
+    outputs = {port: _image_batch({name: items[key] for name, key in signatures.items()})
+               for port, items in results.items()}
     by_name = {name: reports[key] for name, key in signatures.items()} if reports else None
-    return _NodeOutcome({"image": output}, image_reports=by_name), "completed" if groups else "reused"
+    return _NodeOutcome(outputs, image_reports=by_name), "completed" if groups else "reused"
 
 
 def _next_execution_group(
@@ -1007,7 +1008,7 @@ def _source_outputs(
 
 
 _PIXEL_ONLY_NODES = (FramePixelTransform, CompareFramesNode, CompareAnimationsNode, ComparisonGridNode,
-                     InspectFramesNode, PackSpriteSheetNode)
+                     InspectFramesNode, PackSpriteSheetNode, OptimalSeamNode, ComposeCanvasNode)
 
 
 def _node_signature(
@@ -1260,6 +1261,12 @@ def _run_generated_node(
     node = pending.node
     inputs = pending.inputs
     with _node_progress((node.id,), node_progress_sink, staging.parent) as node_progress:
+        if isinstance(node, (OptimalSeamNode, ComposeCanvasNode)):
+            from aigen.workflow_composition import execute_composition
+            try:
+                return execute_composition(pending.compiled_node.config, inputs, staging)
+            except ValueError as error:
+                raise WorkflowExecutionError(f"{node.id}: {error}") from error
         if isinstance(node, FRAME_FINISHING_NODES):
             return finish_frames(node, inputs, staging)
         if isinstance(node, AnimationNode):

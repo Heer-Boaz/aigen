@@ -9,7 +9,8 @@ from scipy.ndimage import uniform_filter
 
 from aigen.frame_finishing import FramePalette
 from aigen.frame_resampling import FrameSampler, area_average
-from aigen.frame_selection import best_path, motion_costs, parse_focus, path_cost, whole_costs
+from aigen.frame_selection import best_path, motion_costs, path_cost, whole_costs
+from aigen.sprite_sheets import parse_rectangle
 from aigen.workflow_graph import ScaleFramesConfig
 
 
@@ -75,7 +76,7 @@ def _scores(sampler: FrameSampler, rect: tuple[int, ...], palette: FramePalette 
 
 
 def align_frames(frames: Iterable[Image.Image], config: ScaleFramesConfig, palette: FramePalette | None):
-    focus = parse_focus(config.focus)
+    focus = parse_rectangle(config.focus, "Focus")
     costs, links = [], []
     previous = first = last_rect = None
     for frame in frames:

@@ -12,11 +12,13 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from aigen.generation.animegen_i2v import animegen_sampling_profile
 from aigen.generation.image_edit import image_edit_backend_settings
+from aigen.image_dimensions import parse_point
 from aigen.workflow_graph import (
     AnimeGenI2VNode,
     FramePostprocessNode,
     ImageEditNode,
     CharacterEditNode,
+    ComposeCanvasNode,
     ImageCollectionNode,
     ImageSelectionNode,
     ImageSelectionConfig,
@@ -638,6 +640,10 @@ def node_with_setting(node: WorkflowNode, field: str, raw_value: object) -> Work
             return node
         return _replace_node(node, config=postprocess_config_for_model(str(raw_value)))
 
+    if isinstance(node, ComposeCanvasNode) and field.startswith("positions."):
+        key = field.removeprefix("positions.")
+        raw_value = {**node.config.positions, key: parse_point(str(raw_value), f"{node.id}.{field}")}
+        field = "positions"
     fields = type(node.config).model_fields
     if field not in fields:
         raise ValueError(f"{node.kind} has no {field}. It has: {', '.join(fields) or 'no settings'}")
@@ -668,16 +674,46 @@ def _rebuild_graph(
     nodes: list[WorkflowNode] | None = None,
     connections: list[WorkflowConnection] | None = None,
 ) -> WorkflowGraph:
+    current = document.nodes if nodes is None else nodes
+    if connections is not None and any(isinstance(node, ComposeCanvasNode) for node in current):
+        before = _canvas_wires(document.connections)
+        after = _canvas_wires(connections)
+        current = [
+            _update_layers(node, before.get(node.id, {}), after.get(node.id, {}))
+            if isinstance(node, ComposeCanvasNode) and before.get(node.id) != after.get(node.id) else node
+            for node in current
+        ]
     return WorkflowGraph(
         workflow_id=document.workflow_id,
         name=document.name,
-        nodes=document.nodes if nodes is None else nodes,
-        connections=(
-            document.connections
-            if connections is None
-            else connections
-        ),
+        nodes=current,
+        connections=document.connections if connections is None else connections,
     )
+
+
+def _canvas_wires(connections: Sequence[WorkflowConnection]) -> dict[str, dict[str, str]]:
+    layers: dict[str, dict[str, str]] = {}
+    for wire in connections:
+        if wire.target.port == "layers":
+            layers.setdefault(wire.target.node_id, {})[wire.id] = wire.source.layer_key
+    return layers
+
+
+def _update_layers(node: ComposeCanvasNode, before: dict[str, str], after: dict[str, str]) -> WorkflowNode:
+    """Keep offsets and the measurement pair on reconnect. A reorder changes only wire order."""
+    config = node.config
+    renamed = {key: after.get(wire, "") for wire, key in before.items() if after.get(wire) != key}
+    positions = {new_key: xy for key, xy in config.positions.items() if (new_key := renamed.get(key, key))}
+    for wire, key in after.items():
+        if wire not in before:
+            positions.setdefault(key, (0, 0))
+    left = renamed.get(config.check_left, config.check_left)
+    right = renamed.get(config.check_right, config.check_right)
+    if (config.check_left and not left) or (config.check_right and not right):
+        left = right = ""
+    return node.model_copy(update={"config": config.model_copy(update={
+        "positions": positions, "check_left": left, "check_right": right,
+    })})
 
 
 def _replace_node(
@@ -796,4 +832,6 @@ def _parse_config_value(
         and type(None) in get_args(annotation)
     ):
         return None
+    if get_origin(annotation) is dict and isinstance(raw_value, str):
+        return TypeAdapter(annotation).validate_json(raw_value)
     return TypeAdapter(annotation).validate_python(raw_value)

@@ -4,17 +4,8 @@ from __future__ import annotations
 import numpy as np
 
 from aigen.frame_finishing import numbered_lines
-from aigen.sprite_sheets import parse_areas
+from aigen.sprite_sheets import parse_rectangle
 from aigen.workflow_graph import SelectVariantsConfig
-
-
-def parse_focus(text: str) -> tuple[int, ...] | None:
-    if not text.strip():
-        return None
-    areas = parse_areas(text)
-    if len(areas) != 1 or len(areas[0]) != 4:
-        raise ValueError("Focus is one rectangle: left top right bottom in output pixels")
-    return areas[0]
 
 
 def variant_settings(config: SelectVariantsConfig, columns: int, count: int | None = None):
@@ -31,7 +22,7 @@ def variant_settings(config: SelectVariantsConfig, columns: int, count: int | No
         pins[number - 1] = int(values[0]) - 1
     if config.mode == "shared" and len(set(pins.values())) > 1:
         raise ValueError("Shared selects one variant. Pin a single variant or use sequence or loop")
-    return names, pins, parse_focus(config.focus)
+    return names, pins, parse_rectangle(config.focus, "Focus")
 
 
 def whole_costs(costs: np.ndarray, links: list[np.ndarray]) -> np.ndarray:

@@ -71,6 +71,9 @@ class PropertyRow(Container):
         width: 100%%;
         height: 1;
     }
+    PropertyRow.layer-position {
+        grid-columns: 1fr 10;
+    }
     PropertyRow.stacked {
         grid-size: 1 2;
         grid-columns: 1fr;
@@ -167,7 +170,7 @@ class PropertyRow(Container):
             self.editor.placeholder = placeholder
 
     def compose(self) -> ComposeResult:
-        yield Label(self.label_text, classes="workflow-property-label")
+        yield Label(self.label_text, markup=False, classes="workflow-property-label")
         with Container(classes="workflow-property-controls"):
             yield self.editor
             if self.browse:

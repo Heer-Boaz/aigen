@@ -35,6 +35,7 @@ from aigen.generation.xpixel import XPIXEL_MODEL
 from aigen.workflow_graph import (
     ResizeNode,
     ColorTransferNode,
+    ComposeCanvasNode, OptimalSeamNode,
     AlphaThresholdNode, RemoveBackgroundNode,
     PaletteReductionNode,
     AnimeGenI2VConfig,
@@ -113,6 +114,10 @@ def create_workflow_node(
             return ResizeNode(**common)
         case NodeKind.COLOR_TRANSFER:
             return ColorTransferNode(**common)
+        case NodeKind.OPTIMAL_SEAM:
+            return OptimalSeamNode(**common)
+        case NodeKind.COMPOSE_CANVAS:
+            return ComposeCanvasNode(**common)
         case NodeKind.ALPHA_THRESHOLD:
             return AlphaThresholdNode(**common)
         case NodeKind.REMOVE_BACKGROUND:

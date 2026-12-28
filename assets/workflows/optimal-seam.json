@@ -1,0 +1,18 @@
+{
+  "workflow_id": "example-optimal-seam",
+  "name": "Join two coin drawings",
+  "nodes": [
+    {"id": "round", "kind": "image-source", "title": "Round coin", "layout": {"x": 4, "y": 2}, "config": {"path": "animation-input/coin-01.png"}},
+    {"id": "turn", "kind": "image-source", "title": "Turning coin", "layout": {"x": 4, "y": 14}, "config": {"path": "animation-input/coin-02.png"}},
+    {"id": "seam", "kind": "optimal-seam", "title": "Keep the lower rim", "layout": {"x": 50, "y": 8}, "config": {"window": "7 7 25 25", "keep": "bottom", "end": "24 19"}},
+    {"id": "grid", "kind": "comparison-grid", "title": "Inspect the join", "layout": {"x": 96, "y": 8}, "config": {"column_labels": "Coin A\nCoin B\nSeam in window\nJoined", "pivot": "center", "scale": 6}}
+  ],
+  "connections": [
+    {"id": "wire-1", "source": {"node_id": "round", "port": "image"}, "target": {"node_id": "seam", "port": "a"}},
+    {"id": "wire-2", "source": {"node_id": "turn", "port": "image"}, "target": {"node_id": "seam", "port": "b"}},
+    {"id": "wire-3", "source": {"node_id": "round", "port": "image"}, "target": {"node_id": "grid", "port": "images"}},
+    {"id": "wire-4", "source": {"node_id": "turn", "port": "image"}, "target": {"node_id": "grid", "port": "images"}, "order": 1},
+    {"id": "wire-5", "source": {"node_id": "seam", "port": "preview"}, "target": {"node_id": "grid", "port": "images"}, "order": 2},
+    {"id": "wire-6", "source": {"node_id": "seam", "port": "image"}, "target": {"node_id": "grid", "port": "images"}, "order": 3}
+  ]
+}

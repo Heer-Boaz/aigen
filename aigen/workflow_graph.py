@@ -46,6 +46,8 @@ class NodeKind(StrEnum):
     IMAGE_SELECTION = "image-selection"
     RESIZE = "resize"
     COLOR_TRANSFER = "color-transfer"
+    OPTIMAL_SEAM = "optimal-seam"
+    COMPOSE_CANVAS = "compose-canvas"
     ALPHA_THRESHOLD = "alpha-threshold"
     REMOVE_BACKGROUND = "remove-background"
     PALETTE_REDUCTION = "palette-reduction"
@@ -115,6 +117,31 @@ class ResizeConfig(WorkflowModel):
 class ColorTransferConfig(WorkflowModel):
     sigma: float = Field(default=5.0, gt=0, allow_inf_nan=False)
     strength: float = Field(default=1.0, ge=0, le=1)
+
+
+class OptimalSeamConfig(WorkflowModel):
+    offset_x: int = 0
+    offset_y: int = 0
+    window: str = ""
+    keep: Literal["top", "bottom", "left", "right", "horizontal-contour", "vertical-contour"] = "top"
+    start: str = ""
+    end: str = ""
+    contour: str = ""
+    result: Literal["join", "cutout"] = "join"
+    tolerance: float = Field(default=0, ge=0, allow_inf_nan=False)
+    step_cost: float = Field(default=16, gt=0, allow_inf_nan=False)
+    neighbor_weight: float = Field(default=0.25, ge=0, allow_inf_nan=False)
+
+
+class ComposeCanvasConfig(WorkflowModel):
+    width: int = Field(default=256, gt=0)
+    height: int = Field(default=256, gt=0)
+    background: str = "transparent"
+    positions: dict[str, tuple[int, int]] = Field(default_factory=dict)
+    check_left: str = ""
+    check_right: str = ""
+    region: str = ""
+    alpha_min: int = Field(default=1, ge=1, le=255)
 
 
 class AlphaThresholdConfig(WorkflowModel):
@@ -605,6 +632,16 @@ class ColorTransferNode(WorkflowNodeBase):
     config: ColorTransferConfig = Field(default_factory=ColorTransferConfig)
 
 
+class OptimalSeamNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.OPTIMAL_SEAM] = NodeKind.OPTIMAL_SEAM
+    config: OptimalSeamConfig = Field(default_factory=OptimalSeamConfig)
+
+
+class ComposeCanvasNode(WorkflowNodeBase):
+    kind: Literal[NodeKind.COMPOSE_CANVAS] = NodeKind.COMPOSE_CANVAS
+    config: ComposeCanvasConfig = Field(default_factory=ComposeCanvasConfig)
+
+
 class AlphaThresholdNode(WorkflowNodeBase):
     kind: Literal[NodeKind.ALPHA_THRESHOLD] = NodeKind.ALPHA_THRESHOLD
     config: AlphaThresholdConfig = Field(default_factory=AlphaThresholdConfig)
@@ -902,6 +939,8 @@ WorkflowNode: TypeAlias = Annotated[
     | ImageSelectionNode
     | ResizeNode
     | ColorTransferNode
+    | OptimalSeamNode
+    | ComposeCanvasNode
     | AlphaThresholdNode
     | RemoveBackgroundNode
     | PaletteReductionNode
@@ -925,6 +964,11 @@ WorkflowNode: TypeAlias = Annotated[
 class NodePortRef(WorkflowModel):
     node_id: StableId
     port: str = Field(min_length=1, max_length=64, pattern=_STABLE_ID_PATTERN)
+
+    @property
+    def layer_key(self) -> str:
+        """One stable name per source on a multiple input, independent of title and stacking order."""
+        return self.node_id if self.port == "image" else f"{self.node_id}.{self.port}"
 
 
 class WorkflowConnection(WorkflowModel):
@@ -1095,6 +1139,17 @@ NODE_DEFINITIONS = MappingProxyType(
                 PortDefinition("source", (ArtifactType.IMAGE,), required=True, label="Source"),
                 PortDefinition("target", (ArtifactType.IMAGE,), required=True, label="Target"),
             ),
+            outputs=(_IMAGE_OUTPUT,),
+        ),
+        NodeKind.OPTIMAL_SEAM: NodeDefinition(
+            kind=NodeKind.OPTIMAL_SEAM, label="Optimal seam",
+            inputs=(PortDefinition("a", _ONE_PICTURE, required=True, label="A · base"),
+                    PortDefinition("b", _ONE_PICTURE, required=True, label="B · offset")),
+            outputs=(_IMAGE_OUTPUT, PortDefinition("preview", (ArtifactType.IMAGE,), label="Seam preview")),
+        ),
+        NodeKind.COMPOSE_CANVAS: NodeDefinition(
+            kind=NodeKind.COMPOSE_CANVAS, label="Compose canvas",
+            inputs=(PortDefinition("layers", _ONE_PICTURE, required=True, multiple=True, label="Layers"),),
             outputs=(_IMAGE_OUTPUT,),
         ),
         NodeKind.ALPHA_THRESHOLD: NodeDefinition(

@@ -24,9 +24,23 @@ from aigen.workflow_artifacts import (AudioArtifact, ImageArtifact, ImageBatchAr
     ImageSequenceArtifact, KeyframeArtifact, ReferencePackArtifact, VideoArtifact)
 from aigen.workflow_media_results import (MediaCandidate, export_media, media_label, media_path,
     media_preview, resolve_media_result)
-from aigen.workflow_graph import ImageResultReference, ImageSelectionNode, WorkflowGraph
+from aigen.workflow_graph import ImageResultReference, ImageSelectionNode, NodeKind, WorkflowGraph
 from aigen.workflow_results import NodeResultManifest, load_node_result, node_result_history, resolve_image_result
 from aigen.workflow_cache import WorkflowCacheError
+
+
+def _composition_summary(result: NodeResultManifest, candidate: ImageCandidate) -> str:
+    report = result.details.measured_outputs["image"]["report"]
+    if candidate.reference.filename is not None:
+        report = report[candidate.reference.filename]
+    if result.node_kind == NodeKind.OPTIMAL_SEAM:
+        return f"{len(report['path'])} path points · {len(report['simplified'])} drawn"
+    if "check" in report:
+        check = report["check"]
+        gap = check["min_horizontal_gap_px"]
+        spacing = f"min gap {gap} px at y={check['gap_y']}" if gap is not None else "no shared row"
+        return f"{check['alpha_overlap_pixels']} px overlap · {spacing}"
+    return f"{len(report['layers'])} layers"
 
 
 class WorkflowResults(ModalScreen[tuple[str, ImageResultReference] | None]):
@@ -201,6 +215,8 @@ class WorkflowResults(ModalScreen[tuple[str, ImageResultReference] | None]):
                 previews.append((f"{label}\n{media_label(artifact)}", media_preview(artifact, (160, 128)), index))
                 continue
             image = candidate.image
+            if len(result.outputs) > 1:
+                label = f"{candidate.reference.output_port} · {label}"
             if image.content_sha256 is None:
                 image = resolve_image_result(candidate.reference)
             previews.append((label, load_thumbnail(Path(image.path), (160, 128), expected_sha256=image.content_sha256), index))
@@ -281,6 +297,8 @@ class WorkflowResults(ModalScreen[tuple[str, ImageResultReference] | None]):
         backend = result.details.effective_config.get("backend", "") if result.details else ""
         target = next((node for node in self.targets if node.config.selected == getattr(candidate, "reference", None)), None)
         summary = f"Output {index + 1}/{len(self.candidates)} · {label.replace(chr(10), ' · ')}"
+        if result.node_kind in (NodeKind.OPTIMAL_SEAM, NodeKind.COMPOSE_CANVAS):
+            summary = f"{_composition_summary(result, candidate)} · {label}"
         if backend:
             summary += f" · {backend}"
         if target is not None:

@@ -353,6 +353,8 @@ Use **+ Node** to insert any of these operations. Each produces an `image` outpu
 | --- | --- | --- |
 | Resize (`resize`) | `image` | `width` and `height` in pixels. Set one to 0 to calculate it from the other. With two dimensions, `fit` (default) keeps the entire image within the bounds, `pad` centers it on a transparent canvas, `crop` fills the canvas and trims the edges, and `stretch` forces the requested dimensions. |
 | Color Transfer (`color-transfer`) | `source` supplies colors, `target` supplies detail, dimensions and alpha | `sigma` is the Gaussian blur radius parameter in target pixels (default 5, positive). `strength` scales the correction from 0 to 1 (default 1). |
+| [Optimal seam](#optimal-seam) (`optimal-seam`) | `a` supplies the canvas, `b` the other drawing | Choose the search window and which side of A to keep. The separate `preview` marks the path. |
+| [Compose canvas](#compose-canvas) (`compose-canvas`) | `layers` in back-to-front order | Position each layer on a fixed screen. Optionally check the overlap and gap between two sources. |
 | Alpha Threshold (`alpha-threshold`) | `image` | `threshold` is the minimum opaque alpha (0–255, default 128). Lower values become 0, all others become 255. RGB stays unchanged. |
 | Remove flat background (`remove-background`) | `image` | Makes a background of one color transparent, such as that of a sprite sheet. The color is the one that the edge of the image shows most. `tolerance` is how far a color may differ per channel (0–255, default 0). The background goes where it reaches the edge, so an outline or an eye in the same color stays. `enclosed` also takes it from inside a figure. |
 | Palette Reduction (`palette-reduction`) | `image` | `colors` limits visible RGB colors per image (2–256, default 32). Alpha stays independent. |
@@ -366,6 +368,145 @@ Resize nodes saved without a mode now use `fit`. Select `stretch` for the previo
 Color Transfer aligns Source to Target and blurs their signed RGB difference.
 Larger sigma values transfer broader color shifts. Transparent areas contribute
 no color. Use spatially corresponding images for this operation.
+
+### Join drawings and place layers
+
+[Optimal seam](../assets/workflows/optimal-seam.json) and
+[Compose canvas](../assets/workflows/compose-canvas.json) run on the CPU.
+Open either example and press **F5**. To use your own art, replace the Image
+Source paths, then adjust the coordinates. Both nodes use whole pixels,
+origin at the top left, x to the right and y down. Write rectangles as
+`left top right bottom`, excluding the right and bottom edges.
+
+Each input takes a still or one selected frame. For a timed sequence, use
+**Pick frames** to choose a single frame. The output is a still with no
+timeline. A directory maps both nodes over the files in order, as described
+[below](#save-a-directory-workflow). The path is calculated independently per
+file. Check the sequence for flicker before using it as animation.
+
+#### Optimal seam
+
+1. Connect the drawing to keep as **A** and the alternative as **B**.
+   **Offset x** and **Offset y** place B's top left in A. With offsets
+   `-4 3`, A's pixel `(6,5)` coincides with B's `(10,2)`. Nothing is scaled.
+2. Set **Window** in A coordinates to a patch visible in both drawings,
+   such as the band between a sleeve and a glove. Blank uses the entire
+   overlap. Keep the patch small to restrict both the search and its cost.
+3. **Keep** selects A's side. `top` and `bottom` search from left to right,
+   `left` and `right` from top to bottom. Blank **Start** and **End** choose
+   visible points on the two edges. Pin either with `x y` in A. For a side
+   selection, interior endpoints extend straight to the corresponding edges.
+4. Use **Results** to compare `preview` (the window with a pink line) and
+   `image` (the clean result at A's original size). The hard boundary pixels
+   belong to A. **Join** copies B's RGBA on the other side inside the window,
+   preserving A everywhere else. **Cutout** keeps the selected part of A on
+   transparent pixels, ready to position over another image.
+5. For a custom silhouette, choose `horizontal-contour` or `vertical-contour`.
+   In **Contour**, enter only the fixed return path, as `x y` pairs from the
+   seam's end back toward its start. The node closes the polygon. Only the
+   seam search is confined to the window. **Cutout** keeps A inside the whole
+   polygon. **Join** takes B outside it wherever the drawings overlap. To
+   place the cutout on B's canvas, negate both offsets.
+
+The search uses eight neighbors and allows short backward steps. Its cost
+combines **Step cost**, squared distance in premultiplied RGBA and
+**Neighbor weight** times the largest squared distance in a 3 × 3 neighborhood.
+Higher step cost favors short paths. Higher neighbor weight avoids nearby
+contrasts. Pixels with zero alpha in either input cannot carry the seam or
+contribute hidden RGB to the neighborhood. If no path exists, narrow or move
+the window to a connected part of the drawing. Other copied pixels retain
+their original alpha and RGB. **Tolerance** in pixels simplifies the line.
+Use 0 for every step and reduce it if a shortcut crosses a transparent hole.
+The image's JSON report contains the original and simplified points in A,
+the offsets, window, endpoints and cost.
+
+The base install includes [scikit-image](https://github.com/scikit-image/scikit-image/blob/v0.26.0/src/skimage/graph/mcp.py)
+for its compiled geometric shortest-path search and polygon simplification.
+This keeps the CPU workflow independent of image generation packages.
+
+#### Compose canvas
+
+Set the exact **Width**, **Height** and **Background** (`transparent`,
+`#RRGGBB` or `#RRGGBBAA`). Connect **Layers** from back to front. The editor
+creates an `x y` field per layer at `0 0`. It places the full source including
+transparent margins, clips at all four edges and composites with source-over
+alpha. Layers entirely outside the canvas draw nothing. Change a connection's
+**Input order** to restack it. Its position and measurement role stay with it.
+
+Choose **Check left** and **Check right** or leave both off. **Region**
+defaults to the canvas. Overlap counts pixels whose alpha reaches **Alpha min**
+in both placed sources after clipping, before any other layer covers them.
+**Results** gives the overlap and minimum horizontal gap. The JSON report
+also records the first row attaining that gap. On each row containing both
+masks, the gap is the right layer's first x minus the left layer's last x
+minus one. Zero means adjacent pixels. A negative gap can also occur across
+a hole. Use the actual overlap count to detect contact. With no shared row,
+`min_horizontal_gap_px` and `gap_y` are `null`.
+
+#### Run and inspect
+
+Run these commands from the repository root. Move the right coin seven pixels
+left to measure the overlap behind the foreground coin.
+
+```sh
+.venv/bin/aigen workflow run --input assets/workflows/optimal-seam.json \
+  --save seam.image=runs/joined.png --save seam.preview=runs/path.png \
+  --save seam.image=runs/path.json --save grid=runs/comparison.png
+.venv/bin/aigen workflow run --input assets/workflows/compose-canvas.json \
+  --set 'screen.positions.right=18 0' \
+  --save screen=runs/screen.png --save screen=runs/spacing.json
+```
+
+In a script, use the source node ID for `positions`, `check_left` and
+`check_right`. Append the port for outputs other than `image`, for example
+`part.images` for one cut frame. Order comes from the `layers` list.
+The following example saves an editable workflow beside its relative inputs.
+
+```python
+from aigen.workflow_script import Flow
+
+flow = Flow("Join and place")
+a = flow.add("image-source", "a", path="animation-input/coin-01.png")
+b = flow.add("image-source", "b", path="animation-input/coin-02.png")
+seam = flow.add("optimal-seam", "rim", a=a, b=b, window="7 7 25 25",
+                keep="bottom", end="24 19")
+screen = flow.add("compose-canvas", "screen", width=64, height=32,
+                  layers=[seam["image"], b], positions={"rim": (-2, 0), "b": (30, 0)},
+                  check_left="rim", check_right="b")
+flow.save("assets/workflows/join-and-place.json")
+flow.run(save={screen: "runs/board.png", seam["preview"]: "runs/rim.png"})
+```
+
+#### Call a saved workflow from another program
+
+Use the installed executable directly. No editor, model service or activated
+shell is required. After saving the example above, a build job can run both
+nodes together from any working directory.
+
+```sh
+"$AIGEN/.venv/bin/aigen" workflow run \
+  --input "$AIGEN/assets/workflows/join-and-place.json" --runs-root "$PWD/cache" \
+  --set "a.path=$PWD/input.png" --set 'screen.positions.b=24 1' \
+  --save screen=out/screen.png --save screen=out/spacing.json \
+  --save rim.image=out/seam.json --save rim.preview=out/preview.png
+```
+
+Set `AIGEN` to the absolute repository path. Relative source paths, even
+those passed via `--set`, start at the workflow directory. Use absolute paths
+for job inputs. Relative `--save` paths start at the caller's working
+directory. A save request runs only the named nodes and their dependencies.
+Keep the cache between calls and use a separate output directory per job.
+
+A successful run returns exit code 0 and a JSON object on stdout. Read
+`saved` for the requested files and `result` for the full run manifest.
+Progress normally goes to the terminal or stderr. Optionally set the
+environment variable `AIGEN_PROGRESS=0` to silence progress lines. This
+lets the caller read a single JSON error with `error` and `message` on
+stderr when a workflow fails with exit code 1. Check the exit code before
+reading outputs.
+For a folder, replace the source override with `--source a --input-dir "$PWD/inputs"`.
+Use an extensionless `--save screen=out/screens` for separate images.
+Each JSON report then maps input filenames to measurements.
 
 ### Save a directory workflow
 

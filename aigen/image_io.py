@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from aigen.image_dimensions import size_within_bounds
+from aigen.image_dimensions import Box, size_within_bounds
 
 
 IMAGE_EXTENSIONS = frozenset({".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"})
@@ -32,6 +32,13 @@ def open_image(path: Path, *, expected_sha256: str | None = None,
 def load_rgba(path: str | Path) -> Image.Image:
     with open_image(Path(path)) as image:
         return image.convert("RGBA")
+
+
+def rgba_region(image: Image.Image, box: Box) -> Image.Image:
+    """Resolve palette and color-key transparency only for the requested pixels."""
+    if box != (0, 0, *image.size):
+        image = image.crop(box)
+    return image if image.mode == "RGBA" else image.convert("RGBA")
 
 
 def oriented_image_size(image: Image.Image) -> tuple[int, int]:

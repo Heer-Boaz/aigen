@@ -9,8 +9,10 @@ from PIL import Image
 
 from aigen.progress import RuntimeStatus, SILENT_STATUS
 from aigen.workflow_compilation import compile_workflow_run
-from aigen.workflow_document_io import load_workflow_document
+from aigen.workflow_document_io import load_workflow_document, save_workflow_document
+from aigen.workflow_edit_buffer import WorkflowEditBuffer
 from aigen.workflow_execution import execute_workflow
+from aigen.workflow_results import load_node_result
 from aigen.workflow_script import Flow
 from aigen.workflow_sources import WorkflowSourceStore
 
@@ -69,6 +71,44 @@ class WorkflowTests(unittest.TestCase):
         path = self.root / f"{name}.png"
         image.save(path)
         return flow.add("image-source", name, path=str(path))
+
+    def test_restacking_a_saved_canvas_keeps_positions_and_reuses_the_seam(self):
+        flow = Flow("Stack")
+        a = self.source(flow, "a", Image.new("RGB", (4, 3), "red"))
+        b = self.source(flow, "b", Image.new("RGB", (4, 3), "blue"))
+        seam = flow.add("optimal-seam", "seam", a=a, b=b, start="0 1", end="3 1")
+        flow.add("compose-canvas", "screen", width=5, height=3, layers=[seam["image"], a],
+                 positions={"seam": (0, 0), "a": (1, 0)})
+        first = flow.run(runs_root=self.root)
+        with Image.open(first.terminal_outputs["screen"]["image"].path) as image:
+            self.assertEqual(image.getpixel((1, 2)), (255, 0, 0, 255))
+        edit = WorkflowEditBuffer(flow.document)
+        edit.reorder_connection(edit.document.incoming_connections()["screen"]["layers"][1].id, 0)
+        path = self.root / "stack.json"
+        save_workflow_document(edit.document, path)
+        compiled = compile_workflow_run(load_workflow_document(path), base_dir=self.root)
+        second = execute_workflow(compiled, runs_root=self.root, progress=SILENT_STATUS)
+        self.assertEqual(load_node_result(second.node_manifests["seam"]).status, "reused")
+        with Image.open(second.terminal_outputs["screen"]["image"].path) as image:
+            self.assertEqual(image.getpixel((1, 2)), (0, 0, 255, 255))
+            self.assertEqual(image.getpixel((4, 2)), (255, 0, 0, 255))
+
+    def test_directory_keeps_both_seam_outputs_in_file_order(self):
+        folder = self.root / "pieces"
+        folder.mkdir()
+        for color in ("red", "blue"):
+            Image.new("RGB", (3, 3), color).save(folder / f"{color}.png")
+        flow = Flow("Seam previews")
+        a = flow.add("image-source", mode="directory", path=str(folder))
+        b = self.source(flow, "base", Image.new("RGB", (3, 3), "white"))
+        flow.add("optimal-seam", "cut", a=a, b=b, start="0 1", end="2 1")
+        for _ in range(2):
+            outputs = flow.run(runs_root=self.root).terminal_outputs["cut"]
+            for port in ("image", "preview"):
+                self.assertEqual(list(outputs[port].images), ["blue.png", "red.png"])
+                with Image.open(outputs[port].images["blue.png"].path) as image:
+                    pixel = (0, 0, 255, 255) if port == "image" else (255, 50, 105, 255)
+                    self.assertEqual(image.getpixel((1, 1)), pixel)
 
     def test_lineup_preserves_scale_and_reveals_the_sprite_behind_a_jump(self):
         flow = Flow("Lineup")

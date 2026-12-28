@@ -1,0 +1,19 @@
+{
+  "workflow_id": "example-compose-canvas",
+  "name": "Check the gap behind a foreground coin",
+  "nodes": [
+    {"id": "left", "kind": "image-source", "title": "Left coin", "layout": {"x": 4, "y": 2}, "config": {"path": "animation-input/coin-01.png"}},
+    {"id": "right", "kind": "image-source", "title": "Right coin", "layout": {"x": 4, "y": 12}, "config": {"path": "animation-input/coin-06.png"}},
+    {"id": "front", "kind": "image-source", "title": "Foreground coin", "layout": {"x": 4, "y": 22}, "config": {"path": "animation-input/coin-03.png"}},
+    {"id": "screen", "kind": "compose-canvas", "title": "Check coin spacing", "layout": {"x": 50, "y": 12}, "config": {
+      "width": 56, "height": 36, "background": "#16223d",
+      "positions": {"left": [-4, 0], "right": [25, 0], "front": [10, 12]},
+      "check_left": "left", "check_right": "right", "region": "0 0 56 32"
+    }}
+  ],
+  "connections": [
+    {"id": "wire-1", "source": {"node_id": "left", "port": "image"}, "target": {"node_id": "screen", "port": "layers"}},
+    {"id": "wire-2", "source": {"node_id": "right", "port": "image"}, "target": {"node_id": "screen", "port": "layers"}, "order": 1},
+    {"id": "wire-3", "source": {"node_id": "front", "port": "image"}, "target": {"node_id": "screen", "port": "layers"}, "order": 2}
+  ]
+}

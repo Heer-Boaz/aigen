@@ -17,11 +17,11 @@ from aigen.frame_finishing import (
 )
 from aigen.frame_refinement import refine_frame, transfer_details
 from aigen.frame_resampling import FrameSampler
-from aigen.frame_selection import parse_focus, variant_settings
+from aigen.frame_selection import variant_settings
 from aigen.image_io import frame_size, load_rgba, open_image
 from aigen.media_timing import FrameTimeline
-from aigen.sprite_sheets import parse_areas
-from aigen.workflow_artifacts import ImageSequenceArtifact, WorkflowArtifact, image_paths, one_artifact
+from aigen.sprite_sheets import parse_areas, parse_rectangle
+from aigen.workflow_artifacts import ImageSequenceArtifact, WorkflowArtifact, image_paths, one_artifact, picture_path
 from aigen.workflow_batch import export_directory
 from aigen.workflow_cache import GeneratedNodeOutput
 from aigen.workflow_graph import (
@@ -82,7 +82,7 @@ def check_frame_table(node: WorkflowNode, inputs: Mapping[str, Sequence[Workflow
     if isinstance(node, SelectVariantsNode):
         variant_settings(node.config, len(inputs["variants"]))
     elif isinstance(node, ScaleFramesNode) and node.config.grid != "fixed":
-        parse_focus(node.config.focus)
+        parse_rectangle(node.config.focus, "Focus")
     elif isinstance(node, RefineFramesNode) and node.config.mix and "guide" not in inputs:
         raise ValueError(f"{node.id} needs a guide sequence for Mix")
     elif isinstance(node, NudgeFramesNode):
@@ -148,7 +148,7 @@ def finish_frames(
 
     finish: Callable[[int, Image.Image], Image.Image]
     report = None
-    palette = FramePalette(palette_colors(load_rgba(_one_path(inputs, "palette")))) if inputs.get("palette") else None
+    palette = FramePalette(palette_colors(load_rgba(picture_path(inputs["palette"][0], "Palette")))) if inputs.get("palette") else None
     if isinstance(node, ScaleFramesNode):
         config = node.config
         phases = None
@@ -179,7 +179,7 @@ def finish_frames(
             finish = lambda number, frame: trim_frame(frame, pivot, trim_reach(frame, pivot))
     elif isinstance(node, MatchFrameColorsNode):
         if "measured" in inputs:
-            measured = load_rgba(_one_path(inputs, "measured"))
+            measured = load_rgba(picture_path(inputs["measured"][0], "Measured"))
         elif node.config.measure > count:
             raise ValueError(f"There is no frame {node.config.measure} to measure, there are {count} frames")
         else:
@@ -222,7 +222,7 @@ def finish_frames(
         finish = lambda number, frame: palette.apply(frame, node.config.despeckle)
     elif isinstance(node, OverlayPartNode):
         placements = parse_placements(node.config.placements, count)
-        part = load_rgba(_one_path(inputs, "part"))
+        part = load_rgba(picture_path(inputs["part"][0], "Part"))
         rotations = {}
         parts = {}
         for number, place in placements.items():
@@ -250,10 +250,3 @@ def finish_frames(
             raise ValueError(f"Frame {number}: {error}") from error
         outputs.append(output)
     return {"images": GeneratedNodeOutput(ArtifactType.IMAGE_SEQUENCE, tuple(outputs), report=report)}
-
-
-def _one_path(inputs: Mapping[str, Sequence[WorkflowArtifact]], port: str) -> str:
-    paths = [path for artifact in inputs[port] for path in image_paths(artifact)]
-    if len(paths) != 1:
-        raise ValueError(f"The {port} is one picture, not {len(paths)} frames. Choose one with Pick frames")
-    return paths[0]

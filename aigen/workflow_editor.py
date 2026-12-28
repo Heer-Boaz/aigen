@@ -38,6 +38,7 @@ from aigen.workflow_property_widgets import (
     PropertyTextArea,
 )
 from aigen.workflow_editor_layout import InspectorDivider, WorkflowEditorBody
+from aigen.workflow_layout import NODE_WIDTH
 from aigen.workflow_run_state import WorkflowRunState
 from aigen.workflow_results_tui import WorkflowResults
 from aigen.workflow_results import has_viewable_output

@@ -154,6 +154,16 @@ def image_paths(artifact: ImageArtifact | ImageBatchArtifact | ImageSequenceArti
     return tuple(image.path for image in artifact.images.values())
 
 
+def picture_path(artifact: ImageArtifact | ImageSequenceArtifact, label: str) -> str:
+    """A still image or the single frame chosen on a sequence input."""
+    if isinstance(artifact, ImageArtifact):
+        return artifact.path
+    paths = image_paths(artifact)
+    if len(paths) != 1:
+        raise ValueError(f"{label} needs one picture, received {len(paths)} frames. Choose one with Pick frames")
+    return paths[0]
+
+
 def one_artifact(inputs: Mapping[str, Sequence[WorkflowArtifact]], port: str, artifact_class: type[ArtifactT]) -> ArtifactT:
     artifacts = inputs[port]
     if len(artifacts) != 1 or not isinstance(artifacts[0], artifact_class):

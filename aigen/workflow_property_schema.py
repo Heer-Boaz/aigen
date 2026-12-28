@@ -9,6 +9,9 @@ _POSTPROCESS_FIELDS = ('model', 'sizing', 'long_side', 'scale', 'cell_size', 'mo
 PRIMARY_FIELDS = {
     NodeKind.RESIZE: ('mode', 'width', 'height'),
     NodeKind.COLOR_TRANSFER: ('sigma', 'strength'),
+    NodeKind.OPTIMAL_SEAM: ('offset_x', 'offset_y', 'window', 'keep', 'start', 'end', 'contour', 'result', 'tolerance'),
+    NodeKind.COMPOSE_CANVAS: ('width', 'height', 'background', 'positions', 'check_left', 'check_right',
+                              'region', 'alpha_min'),
     NodeKind.ALPHA_THRESHOLD: ('threshold',),
     NodeKind.REMOVE_BACKGROUND: ('tolerance', 'enclosed'),
     NodeKind.PALETTE_REDUCTION: ('colors',),

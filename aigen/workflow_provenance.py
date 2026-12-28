@@ -73,7 +73,8 @@ def workflow_node_provenance(node: WorkflowNode, config: CompiledNodeConfig | No
         return _provenance(backend=_component(node.kind.value, revision))
     if isinstance(node, (CharacterEditNode, CharacterRefineNode)):
         return _character_edit_provenance(node, config)
-    if node.kind in (NodeKind.RESIZE, NodeKind.COLOR_TRANSFER, NodeKind.ALPHA_THRESHOLD, NodeKind.REMOVE_BACKGROUND, NodeKind.PALETTE_REDUCTION, NodeKind.IMAGE_EXPORT):
+    if node.kind in (NodeKind.RESIZE, NodeKind.COLOR_TRANSFER, NodeKind.OPTIMAL_SEAM, NodeKind.COMPOSE_CANVAS,
+                     NodeKind.ALPHA_THRESHOLD, NodeKind.REMOVE_BACKGROUND, NodeKind.PALETTE_REDUCTION, NodeKind.IMAGE_EXPORT):
         return _provenance(backend=_component(node.kind.value, "1"))
     if isinstance(node, SamSegmentNode):
         return _segmentation_provenance("SAM segmentation", node.config.engine)
