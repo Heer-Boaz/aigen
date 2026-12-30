@@ -127,7 +127,7 @@ def execute_animation_node(
         if isinstance(node, FitFramesNode):
             return _save_frames(fit_frames(paths, node.config), staging, count=len(paths), progress=progress)
         if isinstance(node, CutOutFramesNode):
-            return _save_frames(cut_out_frames(paths, node.config.grow, node.config.min_area), staging, count=len(paths), progress=progress)
+            return _save_frames(cut_out_frames(paths, node.config), staging, count=len(paths), progress=progress)
         progress.phase(node.title)
         if isinstance(node, CheckFootingNode):
             if sequence.timeline is None:

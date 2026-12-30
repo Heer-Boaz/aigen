@@ -25,7 +25,7 @@ from aigen.workflow_artifacts import ImageSequenceArtifact, WorkflowArtifact, im
 from aigen.workflow_batch import export_directory
 from aigen.workflow_cache import GeneratedNodeOutput
 from aigen.workflow_graph import (
-    ApplyPaletteNode, ArtifactType, ExportFramesConfig, MakePaletteNode, MatchFrameColorsNode, RefineFramesNode,
+    ApplyPaletteNode, ArtifactType, CutOutFramesNode, ExportFramesConfig, MakePaletteNode, MatchFrameColorsNode, RefineFramesNode,
     NudgeFramesNode, OverlayPartNode, PickFramesNode, ScaleFramesNode, SelectVariantsNode, SplitSpriteSheetNode,
     TimeFramesNode, TransferDetailsNode, TrimFramesNode, TurnFramesNode, WorkflowConnection, WorkflowNode,
 )
@@ -83,6 +83,8 @@ def check_frame_table(node: WorkflowNode, inputs: Mapping[str, Sequence[Workflow
         variant_settings(node.config, len(inputs["variants"]))
     elif isinstance(node, ScaleFramesNode) and node.config.grid != "fixed":
         parse_rectangle(node.config.focus, "Focus")
+    elif isinstance(node, CutOutFramesNode):
+        parse_rectangle(node.config.solid, "Solid")
     elif isinstance(node, RefineFramesNode) and node.config.mix and "guide" not in inputs:
         raise ValueError(f"{node.id} needs a guide sequence for Mix")
     elif isinstance(node, NudgeFramesNode):

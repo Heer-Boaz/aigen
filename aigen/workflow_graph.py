@@ -512,6 +512,7 @@ class ScaleFramesConfig(WorkflowModel):
 class CutOutFramesConfig(WorkflowModel):
     grow: int = Field(default=0, ge=-128, le=128)
     min_area: int = Field(default=1, ge=1)
+    solid: str = ""
 
 
 class TurnFramesConfig(WorkflowModel):
