@@ -50,16 +50,19 @@ def fill_openings(figure: np.ndarray, area: Box) -> np.ndarray:
     return filled
 
 
-def lift_shadow(figure: np.ndarray, pixels: np.ndarray, area: Box) -> np.ndarray:
+def lift_shadow(figure: np.ndarray, pixels: np.ndarray, area: Box, min_area: int) -> np.ndarray:
     """The figure without the pale, nearly colorless shadow and dust that lie around it in the area.
 
-    A light spot inside the figure, such as a shine on a boot, does not reach the outside and stays."""
+    Inside the figure only a large part is floor, such as what shows through a strap. A shine on a boot stays."""
     left, top, right, bottom = area
     low, high = pixels.min(axis=2), pixels.max(axis=2)
     pale = np.zeros(figure.shape, dtype=bool)
     pale[top:bottom, left:right] = ((low >= 96) & (high - low <= 48))[top:bottom, left:right]
     labels, _ = ndimage.label(~figure | pale)
-    return figure & ~(pale & np.isin(labels, np.unique(labels[~ndimage.binary_fill_holes(figure)])))
+    floor = np.bincount(labels.ravel()) >= min_area
+    floor[labels[~ndimage.binary_fill_holes(figure)]] = True
+    floor[0] = False
+    return figure & ~(pale & floor[labels])
 
 
 def cut_out_frames(paths: Sequence[Path], config: CutOutFramesConfig) -> Iterator[Image.Image]:
@@ -77,7 +80,7 @@ def cut_out_frames(paths: Sequence[Path], config: CutOutFramesConfig) -> Iterato
             if number in solid:
                 figure = fill_openings(figure, solid[number])
             if shadow:
-                figure = lift_shadow(figure, pixels, shadow)
+                figure = lift_shadow(figure, pixels, shadow, config.min_area)
             mask = _clean_mask(figure, grow=config.grow, feather=0, fill_holes=False,
                                largest_component=False, invert=False)
             mask = alpha_regions(mask, 1, config.min_area).labels > 0
