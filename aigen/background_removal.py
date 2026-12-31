@@ -9,6 +9,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
+from aigen.frame_finishing import parse_boxes
 from aigen.image_dimensions import Box
 from aigen.image_io import open_image
 from aigen.sprite_regions import alpha_regions
@@ -49,19 +50,34 @@ def fill_openings(figure: np.ndarray, area: Box) -> np.ndarray:
     return filled
 
 
+def lift_shadow(figure: np.ndarray, pixels: np.ndarray, area: Box) -> np.ndarray:
+    """The figure without the pale, nearly colorless shadow and dust that lie around it in the area.
+
+    A light spot inside the figure, such as a shine on a boot, does not reach the outside and stays."""
+    left, top, right, bottom = area
+    low, high = pixels.min(axis=2), pixels.max(axis=2)
+    pale = np.zeros(figure.shape, dtype=bool)
+    pale[top:bottom, left:right] = ((low >= 96) & (high - low <= 48))[top:bottom, left:right]
+    labels, _ = ndimage.label(~figure | pale)
+    return figure & ~(pale & np.isin(labels, np.unique(labels[~ndimage.binary_fill_holes(figure)])))
+
+
 def cut_out_frames(paths: Sequence[Path], config: CutOutFramesConfig) -> Iterator[Image.Image]:
     """The figure of each frame, found by a model that knows drawn figures, without what lies loose and is smaller than the minimum area."""
     from aigen.keyframe_segmentation import AnimeForegroundSegmenter, AnimeSegmentationConfig
     from aigen.sam_commands import _clean_mask
 
-    solid = parse_rectangle(config.solid, "Solid")
+    solid = parse_boxes(config.solid, len(paths))
+    shadow = parse_rectangle(config.shadow, "Shadow")
     with closing(AnimeForegroundSegmenter(AnimeSegmentationConfig())) as segmenter:
         for number, path in enumerate(paths, 1):
             with open_image(path) as source:
                 pixels = np.asarray(source.convert("RGB"))
             figure = segmenter.segment_image(pixels) > 0.5
-            if solid:
-                figure = fill_openings(figure, solid)
+            if number in solid:
+                figure = fill_openings(figure, solid[number])
+            if shadow:
+                figure = lift_shadow(figure, pixels, shadow)
             mask = _clean_mask(figure, grow=config.grow, feather=0, fill_holes=False,
                                largest_component=False, invert=False)
             mask = alpha_regions(mask, 1, config.min_area).labels > 0

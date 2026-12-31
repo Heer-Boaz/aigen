@@ -11,7 +11,7 @@ from PIL import Image
 
 from aigen.artifact_actions import export_artifact
 from aigen.frame_finishing import (
-    FramePalette, make_palette, match_frame_colors, overlay_part, palette_colors, parse_factors, parse_holds, parse_offsets,
+    FramePalette, make_palette, match_frame_colors, overlay_part, palette_colors, parse_boxes, parse_factors, parse_holds, parse_offsets,
     parse_picks, parse_placements, parse_turns, part_corner, room_for, shift_frame, trim_frame, trim_reach,
     turn_frame, turn_reach, turned_part,
 )
@@ -86,7 +86,8 @@ def check_frame_table(node: WorkflowNode, inputs: Mapping[str, Sequence[Workflow
         if node.config.grid != "fixed":
             parse_rectangle(node.config.focus, "Focus")
     elif isinstance(node, CutOutFramesNode):
-        parse_rectangle(node.config.solid, "Solid")
+        parse_boxes(node.config.solid)
+        parse_rectangle(node.config.shadow, "Shadow")
     elif isinstance(node, RefineFramesNode) and node.config.mix and "guide" not in inputs:
         raise ValueError(f"{node.id} needs a guide sequence for Mix")
     elif isinstance(node, NudgeFramesNode):

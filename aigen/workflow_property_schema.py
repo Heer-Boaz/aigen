@@ -51,7 +51,7 @@ PRIMARY_FIELDS = {
     NodeKind.ANIMATION_GRID: ('columns', 'spacing', 'background'),
     NodeKind.SCALE_FRAMES: ('factor', 'factors', 'pixel_aspect', 'mirror', 'keep_pivot', 'pivot', 'resample',
                             'gamma', 'contrast', 'sharpen', 'threshold', 'edge_ink', 'grid', 'focus'),
-    NodeKind.CUT_OUT_FRAMES: ('grow', 'min_area', 'solid'),
+    NodeKind.CUT_OUT_FRAMES: ('grow', 'min_area', 'solid', 'shadow'),
     NodeKind.TURN_FRAMES: ('turns',),
     NodeKind.NUDGE_FRAMES: ('offsets', 'pivot'),
     NodeKind.MATCH_FRAME_COLORS: ('strength', 'measure', 'frames'),

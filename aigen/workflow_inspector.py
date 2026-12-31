@@ -183,7 +183,7 @@ class WorkflowInspector(VerticalScroll):
         rows = {
             name: PropertyRow(node_id=node.id, field_name=name, label=_field_label(name),
                               value=getattr(node.config, name), annotation=type(node.config).model_fields[name].annotation,
-                              multiline=name in {"prompt", "negative_prompt", "offsets", "placements", "turns", "contour",
+                              multiline=name in {"prompt", "negative_prompt", "offsets", "placements", "turns", "factors", "solid", "contour",
                                                  "names", "row_labels", "column_labels", "pins"}, visible=name in visible,
                               browse=name == "path", options=self._options(node, name),
                               placeholder=_field_placeholder(node, name))
@@ -362,7 +362,7 @@ def _field_placeholder(node: WorkflowNode, field_name: str) -> str:
             return "x y or free edge"
         if field_name == "window":
             return "left top right bottom or overlap"
-    if isinstance(node, CutOutFramesNode) and field_name == "solid":
+    if isinstance(node, CutOutFramesNode) and field_name in ("solid", "shadow"):
         return "left top right bottom or nothing"
     if isinstance(node, ComposeCanvasNode) and field_name == "region":
         return "left top right bottom or full canvas"
@@ -528,7 +528,7 @@ def node_description(node: WorkflowNode) -> str:
                 "a sequence or a closed loop for interior details. Focus optionally limits scoring to left top right bottom "
                 "in output pixels. Connect a palette to judge and save indexed pixels.")
     if isinstance(node, CutOutFramesNode):
-        return "Cut the figure out of every frame, whatever is behind it. A local model for drawn figures finds it. Use it for video frames and for drawings with a scene or a white figure on white paper. Grow makes the cut wider in pixels, or closer when it is negative, to lose a light edge. Minimum area drops loose things with fewer pixels, such as a shadow or something that a video model invented. Solid is a part of the frame, left top right bottom, in which nothing shows through the figure. An opening with its middle in there is filled, such as a white collar that was taken for the background. A sheet of small sprites on one color needs Remove flat background instead."
+        return "Cut the figure out of every frame, whatever is behind it. A local model for drawn figures finds it. Use it for video frames and for drawings with a scene or a white figure on white paper. Grow makes the cut wider in pixels, or closer when it is negative, to lose a light edge. Minimum area drops loose things with fewer pixels, such as a shadow or something that a video model invented. Solid is a part of the frame, left top right bottom, in which nothing shows through the figure. An opening with its middle in there is filled, such as a white collar that was taken for the background. When it moves, use a line per frame: number left top right bottom. Shadow is a part of the frame, left top right bottom, in which the pale shadow and dust around the feet are taken off. A sheet of small sprites on one color needs Remove flat background instead."
     if isinstance(node, TurnFramesNode):
         return "Turn single frames around their middle. One line per frame: number angle, in degrees counterclockwise. All frames get one size that holds the figure at any angle. Turn at full size, before Scale frames. To turn one drawing in steps, repeat it first with Pick frames, such as 1 1 1 1."
     if isinstance(node, CheckFootingNode):

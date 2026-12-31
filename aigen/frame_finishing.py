@@ -147,6 +147,22 @@ def parse_factors(text: str, frames: int | None = None) -> dict[int, float]:
     return factors
 
 
+def parse_boxes(text: str, frames: int | None = None) -> dict[int, tuple[int, int, int, int]]:
+    """Lines of `frame left top right bottom`. One line without a frame number is for every frame."""
+    if len(text.split()) == 4:
+        text = f"1-{frames or 1} {text.strip()}"
+    boxes = {}
+    for frame, values in numbered_lines(text, frames).items():
+        try:
+            left, top, right, bottom = map(int, values)
+            if not (0 <= left < right and 0 <= top < bottom):
+                raise ValueError
+        except ValueError:
+            raise ValueError(f"Frame {frame} needs a rectangle in pixels: left top right bottom") from None
+        boxes[frame] = left, top, right, bottom
+    return boxes
+
+
 def room_for(size: tuple[int, int], figure: Image.Image, x: int, y: int, pivot: str = "bottom") -> tuple[int, int, int]:
     """How much a frame has to grow on both sides, above and below to hold a figure at x y. The pivot stays in the middle.
 
