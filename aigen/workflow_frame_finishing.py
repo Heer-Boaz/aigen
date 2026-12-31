@@ -11,7 +11,7 @@ from PIL import Image
 
 from aigen.artifact_actions import export_artifact
 from aigen.frame_finishing import (
-    FramePalette, make_palette, match_frame_colors, overlay_part, palette_colors, parse_holds, parse_offsets,
+    FramePalette, make_palette, match_frame_colors, overlay_part, palette_colors, parse_factors, parse_holds, parse_offsets,
     parse_picks, parse_placements, parse_turns, part_corner, room_for, shift_frame, trim_frame, trim_reach,
     turn_frame, turn_reach, turned_part,
 )
@@ -81,8 +81,10 @@ def export_frames(config: CompiledFrameExport, images: ImageSequenceArtifact) ->
 def check_frame_table(node: WorkflowNode, inputs: Mapping[str, Sequence[WorkflowConnection]]) -> None:
     if isinstance(node, SelectVariantsNode):
         variant_settings(node.config, len(inputs["variants"]))
-    elif isinstance(node, ScaleFramesNode) and node.config.grid != "fixed":
-        parse_rectangle(node.config.focus, "Focus")
+    elif isinstance(node, ScaleFramesNode):
+        parse_factors(node.config.factors)
+        if node.config.grid != "fixed":
+            parse_rectangle(node.config.focus, "Focus")
     elif isinstance(node, CutOutFramesNode):
         parse_rectangle(node.config.solid, "Solid")
     elif isinstance(node, RefineFramesNode) and node.config.mix and "guide" not in inputs:
@@ -153,13 +155,15 @@ def finish_frames(
     palette = FramePalette(palette_colors(load_rgba(picture_path(inputs["palette"][0], "Palette")))) if inputs.get("palette") else None
     if isinstance(node, ScaleFramesNode):
         config = node.config
+        factors = parse_factors(config.factors, count)
+        configs = [config.model_copy(update={"factor": factors.get(number, config.factor)}) for number in range(1, count + 1)]
         phases = None
         if config.grid != "fixed":
             from aigen.frame_alignment import align_frames
-            phases, report = align_frames((load_rgba(p) for p in images.paths), config, palette)
+            phases, report = align_frames((load_rgba(p) for p in images.paths), configs, palette)
 
         def finish(number, frame):
-            sampler = FrameSampler(frame, config)
+            sampler = FrameSampler(frame, configs[number - 1])
             scaled = sampler.render(phases[number - 1]) if phases else sampler.render()
             return palette.apply(scaled) if palette else scaled
     elif isinstance(node, TurnFramesNode):

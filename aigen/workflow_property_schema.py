@@ -49,7 +49,7 @@ PRIMARY_FIELDS = {
     NodeKind.SPRITE_LINEUP: ('width', 'height', 'display_width', 'display_height', 'reference_height',
                              'heights', 'unit', 'names', 'caption', 'guides', 'baseline'),
     NodeKind.ANIMATION_GRID: ('columns', 'spacing', 'background'),
-    NodeKind.SCALE_FRAMES: ('factor', 'pixel_aspect', 'mirror', 'keep_pivot', 'pivot', 'resample',
+    NodeKind.SCALE_FRAMES: ('factor', 'factors', 'pixel_aspect', 'mirror', 'keep_pivot', 'pivot', 'resample',
                             'gamma', 'contrast', 'sharpen', 'threshold', 'edge_ink', 'grid', 'focus'),
     NodeKind.CUT_OUT_FRAMES: ('grow', 'min_area', 'solid'),
     NodeKind.TURN_FRAMES: ('turns',),

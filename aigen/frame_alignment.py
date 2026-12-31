@@ -1,7 +1,7 @@
 """Choose interior sample locations for one animation without moving its silhouettes."""
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 import numpy as np
 from PIL import Image
@@ -75,12 +75,13 @@ def _scores(sampler: FrameSampler, rect: tuple[int, ...], palette: FramePalette 
     return costs, residuals.reshape(len(_PHASES), -1)
 
 
-def align_frames(frames: Iterable[Image.Image], config: ScaleFramesConfig, palette: FramePalette | None):
+def align_frames(frames: Iterable[Image.Image], configs: Sequence[ScaleFramesConfig], palette: FramePalette | None):
+    config = configs[0]
     focus = parse_rectangle(config.focus, "Focus")
     costs, links = [], []
     previous = first = last_rect = None
-    for frame in frames:
-        sampler = FrameSampler(frame, config)
+    for frame, settings in zip(frames, configs, strict=True):
+        sampler = FrameSampler(frame, settings)
         rect = focus or (0, 0, *sampler.size)
         if last_rect and rect != last_rect:
             raise ValueError("Use Fit frames or choose a common Focus rectangle before aligning different sizes")

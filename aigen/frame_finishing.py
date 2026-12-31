@@ -121,17 +121,30 @@ def parse_picks(text: str, frames: int | None = None) -> tuple[int, ...]:
     return tuple(picks)
 
 
-def parse_turns(text: str, frames: int | None = None) -> dict[int, float]:
-    """Lines of `frame angle`, in degrees counterclockwise."""
-    turns = {}
+def _parse_numbers(text: str, frames: int | None, name: str) -> dict[int, float]:
+    numbers = {}
     for frame, values in numbered_lines(text, frames).items():
         try:
-            turns[frame], = map(float, values)
-            if not math.isfinite(turns[frame]):
+            numbers[frame], = map(float, values)
+            if not math.isfinite(numbers[frame]):
                 raise ValueError
         except ValueError:
-            raise ValueError(f"Frame {frame} needs one number: angle") from None
-    return turns
+            raise ValueError(f"Frame {frame} needs one number: {name}") from None
+    return numbers
+
+
+def parse_turns(text: str, frames: int | None = None) -> dict[int, float]:
+    """Lines of `frame angle`, in degrees counterclockwise."""
+    return _parse_numbers(text, frames, "angle")
+
+
+def parse_factors(text: str, frames: int | None = None) -> dict[int, float]:
+    """Lines of `frame factor`, for frames with a scale of their own."""
+    factors = _parse_numbers(text, frames, "factor")
+    wrong = next((frame for frame, factor in factors.items() if factor <= 0), None)
+    if wrong is not None:
+        raise ValueError(f"Frame {wrong} needs a factor above 0")
+    return factors
 
 
 def room_for(size: tuple[int, int], figure: Image.Image, x: int, y: int, pivot: str = "bottom") -> tuple[int, int, int]:

@@ -520,7 +520,8 @@ def node_description(node: WorkflowNode) -> str:
     if isinstance(node, InspectFramesNode):
         return "Check visible bounds, disconnected areas, edges and alignment. Base rows measure the lowest visible band. Tile size only affects the report."
     if isinstance(node, ScaleFramesNode):
-        return ("Use one factor. Pixel aspect is the displayed W:H of a game pixel. Keep pivot locks the center "
+        return ("Use one factor. Factors has a line per frame that needs another one: number factor, such as 12 0.13 "
+                "or 12-16 0.13, for a video in which the camera comes closer. Pixel aspect is the displayed W:H of a game pixel. Keep pivot locks the center "
                 "or the middle of the bottom edge. Box averages whole samples, area includes fractional pixels. "
                 "Gamma below 1 favors dark lines. Contrast restores local variation per channel (rgb) or together (joint). "
                 "Edge ink darkens partially covered pixels before hard alpha. Grid searches one alignment (shared), "

@@ -495,6 +495,7 @@ class AnimationGridConfig(WorkflowModel):
 
 class ScaleFramesConfig(WorkflowModel):
     factor: float = Field(default=0.25, gt=0, allow_inf_nan=False)
+    factors: str = ""
     pixel_aspect: str = "1:1"
     resample: Literal["box", "area", "nearest", "bilinear", "hamming", "bicubic", "lanczos"] = "box"
     gamma: float = Field(default=1, gt=0, allow_inf_nan=False)
